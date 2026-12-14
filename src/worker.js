@@ -90,7 +90,7 @@ async function authApi(req, env, path, m, body) {
   }
   fail(404, "not_found");
 }
-const pub = u => ({ name: u.name, email: u.email, mobile: u.mobile, age: u.age, bkash: u.bkash, balance: u.balance, totalEarned: u.total_earned, totalViews: u.total_views, unclaimed: u.unclaimed_views, banned: !!u.banned });
+const pub = u => ({ name: u.name, email: u.email, mobile: u.mobile, age: u.age, bkash: u.bkash, balance: u.balance, totalEarned: u.total_earned, totalViews: u.total_views, unclaimed: u.unclaimed_views, banned: !!u.banned, avatar: u.avatar || "", gender: u.gender, birthday: u.birthday, created_at: u.created_at });
 
 async function handle(request, env, path) {
   const m = request.method;
@@ -98,9 +98,23 @@ async function handle(request, env, path) {
     if (!env.DB || !env.SESSION_SECRET) fail(500, "not_configured");
     const body = m === "GET" || m === "DELETE" ? {} : await request.json().catch(() => ({}));
     if (path === "/posts" && m === "GET") {
-      const p = await env.DB.prepare("SELECT id,title,category,image,content FROM posts ORDER BY rowid DESC").all();
+      const p = await env.DB.prepare("SELECT id,title,category,image,content,created_at FROM posts ORDER BY rowid DESC").all();
       const v = await env.DB.prepare("SELECT post_id,views FROM post_views").all();
-      return json({ posts: p.results, views: Object.fromEntries(v.results.map(r => [r.post_id, r.views])) });
+      const pv = await env.DB.prepare("SELECT post_id,views AS pviews FROM page_views").all();
+      return json({ posts: p.results, views: Object.fromEntries(v.results.map(r => [r.post_id, r.views])), pageViews: Object.fromEntries(pv.results.map(r => [r.post_id, r.pviews])) });
+    }
+    // public hero banners (controlled from the admin panel)
+    if (path === "/banners" && m === "GET") {
+      const b = (await env.DB.prepare("SELECT id,title,subtitle,image,cta_label,cta_target FROM hero_banners WHERE active=1 ORDER BY ord ASC, rowid DESC").all()).results;
+      return json({ banners: b });
+    }
+    // raw page-view counter: counts EVERY open of a content page, no daily limit (separate from earnings)
+    if (path === "/view/page" && m === "POST") {
+      const id = String(body.postId || "");
+      if (!/^seed-([1-9]|10)$/.test(id) && !(await env.DB.prepare("SELECT 1 FROM posts WHERE id=?").bind(id).first())) fail(404, "no_post");
+      await env.DB.prepare("INSERT INTO page_views(post_id,views) VALUES(?1,1) ON CONFLICT(post_id) DO UPDATE SET views=views+1").bind(id).run();
+      const row = await env.DB.prepare("SELECT views FROM page_views WHERE post_id=?").bind(id).first();
+      return json({ ok: true, views: row ? row.views : 0 });
     }
     if (["/captcha", "/register", "/login", "/logout"].includes(path)) return await authApi(request, env, path, m, body);
     if (path.startsWith("/admin")) return await adminApi(request, env, path, m, body, new URL(request.url));
@@ -116,11 +130,18 @@ async function userApi(req, env, path, m, body) {
   if (path === "/me") return json({ me: me ? pub(me) : null });
   if (!me) fail(401, "login_required");
   const f = { uid: me.id, email: me.email }, getMe = () => db.prepare("SELECT * FROM users WHERE id=?").bind(me.id).first();
-  if (path === "/password" && m === "POST") {
+    if (path === "/password" && m === "POST") {
     if (!(await checkPw(String(body.old || ""), me.password_hash))) fail(400, "wrong_password");
     const np = String(body.new || ""); if (!pwOk(np)) fail(400, "weak_password");
     const h = await hashPw(np); await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(h, me.id).run();
     return json({ ok: true }, 200, { "Set-Cookie": await startSession(env, { id: me.id, password_hash: h }) });
+  }
+  if (path === "/avatar" && m === "POST") {
+    const a = String(body.avatar || "");
+    if (a && !/^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(a)) fail(400, "bad_image");
+    if (a && a.length > 1500000) fail(400, "image_too_big");
+    await db.prepare("UPDATE users SET avatar=? WHERE id=?").bind(a, f.uid).run();
+    return json({ me: pub(await getMe()) });
   }
   if (path === "/view/start" && m === "POST") {
     if (me.banned) fail(403, "banned");
@@ -178,6 +199,7 @@ async function adminApi(req, env, path, m, body, url) {
       users: await q("SELECT id,email,name,mobile,age,bkash,balance,total_views,banned FROM users ORDER BY rowid DESC"),
       posts: await q("SELECT p.id,p.title,p.category,p.image,p.content,COALESCE(v.views,0) AS views FROM posts p LEFT JOIN post_views v ON v.post_id=p.id ORDER BY p.rowid DESC"),
       withdrawals: await q("SELECT id,email,bkash,amount,status,created_at FROM withdrawals ORDER BY rowid DESC LIMIT 300"),
+      banners: await q("SELECT id,title,subtitle,image,cta_label,cta_target,active,ord FROM hero_banners ORDER BY ord ASC, rowid DESC"),
       totalViews: (await db.prepare("SELECT COALESCE(SUM(views),0) AS t FROM post_views").first()).t
     });
   }
@@ -189,6 +211,15 @@ async function adminApi(req, env, path, m, body, url) {
     return json({ ok: true });
   }
   if (path === "/admin/post" && m === "DELETE") { await db.prepare("DELETE FROM posts WHERE id=?").bind(url.searchParams.get("id") || "").run(); return json({ ok: true }); }
+  if (path === "/admin/banner" && m === "POST") {
+    const t = String(body.title || "").trim(), sub = String(body.subtitle || "").trim(), im = String(body.image || "").trim(), cta = String(body.cta_label || "").trim(), tgt = String(body.cta_target || "").trim();
+    if (!t) fail(400, "missing"); if (im && !/^https?:\/\//.test(im)) fail(400, "bad_image");
+    const ord = parseInt(body.ord, 10) || 0, active = body.active ? 1 : 0;
+    if (body.id) await db.prepare("UPDATE hero_banners SET title=?,subtitle=?,image=?,cta_label=?,cta_target=?,active=?,ord=? WHERE id=?").bind(t, sub, im, cta, tgt, active, ord, String(body.id)).run();
+    else await db.prepare("INSERT INTO hero_banners(id,title,subtitle,image,cta_label,cta_target,active,ord) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), t, sub, im, cta, tgt, active, ord).run();
+    return json({ ok: true });
+  }
+  if (path === "/admin/banner" && m === "DELETE") { await db.prepare("DELETE FROM hero_banners WHERE id=?").bind(url.searchParams.get("id") || "").run(); return json({ ok: true }); }
   if (path === "/admin/seed" && m === "POST") {
     let n = 0;
     for (const p of (Array.isArray(body.posts) ? body.posts : []).slice(0, 20)) {

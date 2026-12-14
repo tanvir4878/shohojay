@@ -11,7 +11,7 @@
   <button class="btn" style="margin-top:12px;width:100%" id="go">লগইন</button><div class="msg" id="gm"></div>
 </section>
 <section id="panel" class="hide">
-  <div class="tabs"><button class="btn" data-t="t1">ওভারভিউ</button><button class="btn ghost" data-t="t2">কনটেন্ট</button><button class="btn ghost" data-t="t3">উইথড্র</button><button class="btn ghost" data-t="t4">ইউজার</button></div>
+  <div class="tabs"><button class="btn" data-t="t1">ওভারভিউ</button><button class="btn ghost" data-t="t2">কনটেন্ট</button><button class="btn ghost" data-t="t3">উইথড্র</button><button class="btn ghost" data-t="t4">ইউজার</button><button class="btn ghost" data-t="t5">হিরো ব্যানার</button></div>
   <div id="t1" class="tab"><div class="stats" id="ov"></div></div>
   <div id="t2" class="tab hide">
     <div class="card pad"><b id="fTitle">নতুন কনটেন্ট</b>
@@ -24,6 +24,17 @@
   </div>
   <div id="t3" class="tab hide"><div class="card tbl"><table><thead><tr><th>তারিখ</th><th>ইউজার</th><th>বিকাশ</th><th>পরিমাণ</th><th>স্ট্যাটাস</th><th></th></tr></thead><tbody id="wB"></tbody></table></div></div>
   <div id="t4" class="tab hide"><div class="card tbl"><table><thead><tr><th>নাম</th><th>ইমেইল</th><th>মোবাইল</th><th>বয়স</th><th>বিকাশ</th><th>ভিউ</th><th>ব্যালেন্স</th><th>অবস্থা</th><th></th></tr></thead><tbody id="uB"></tbody></table></div></div>
+  <div id="t5" class="tab hide">
+    <div class="card pad"><b id="bTitle">নতুন হিরো ব্যানার</b>
+      <label for="bT">শিরোনাম</label><input id="bT">
+      <label for="bS">সাবটাইটেল</label><input id="bS">
+      <label for="bI">ইমেজ URL (ফাঁকা রাখলে নীল ব্যাকগ্রাউন্ড দেখাবে)</label><input id="bI" type="url">
+      <label for="bC">বাটনের লেখা</label><input id="bC">
+      <label for="bL">বাটন ক্লিকে যাবে (যেমন #/cat/টেকনোলজি বা https://...)</label><input id="bL">
+      <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center"><label style="font-weight:400"><input type="checkbox" id="bActive" checked> সক্রিয়</label><label style="font-weight:400">অবস্থান (সংখ্যা): <input id="bOrd" type="number" style="width:90px;display:inline-block" value="0"></label></div>
+      <button class="btn" style="margin-top:12px" id="bSave">সেভ করুন</button> <button class="btn ghost hide" style="margin-top:12px" id="bCancel">বাতিল</button><div class="msg" id="bM"></div></div>
+    <h2>ব্যানার তালিকা</h2><div class="card tbl"><table><thead><tr><th>শিরোনাম</th><th>অবস্থান</th><th>অবস্থা</th><th></th></tr></thead><tbody id="bB"></tbody></table></div>
+  </div>
 </section>
 </main>
 <script type="module" src="admin.js"></script></body></html>

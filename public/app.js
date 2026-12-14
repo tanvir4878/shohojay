@@ -1,84 +1,118 @@
 import { MIN_AGE, RATE_PER_BATCH, BATCH_VIEWS, MIN_WITHDRAW, CONTACT_EMAIL, SOCIAL } from "./site-config.js";
 import { SEED, art } from "./seed.js";
+import { CATS, catEn, catBn, t } from "./i18n.js";
 
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const CATS = ["টেকনোলজি", "স্বাস্থ্য ও লাইফস্টাইল", "ইসলামিক", "সাধারণ জ্ঞান", "গল্প"];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const PER_VIEW = RATE_PER_BATCH / BATCH_VIEWS;
 const bdDay = (d = new Date()) => new Date(d.getTime() + 6 * 36e5).toISOString().slice(0, 10);
 const money = p => ((p || 0) / 100).toFixed(2);
-let user = null, profile = null, posts = [], vmap = {}, cat = "সব", timer = null, chart = null, openId = 0, capToken = "";
+const thumb = p => p.image || art(p.category);
+const eyeIcon = `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5 5 12 5s10.5 7 10.5 7-3.5 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const PER_HOME = 10, PER_CAT = 20;
+
+let user = null, profile = null, posts = [], views = {}, pageViews = {}, banners = [];
+let lang = (document.documentElement.getAttribute("lang") || localStorage.getItem("sh_lang") || "bn");
+let theme = localStorage.getItem("sh_theme") || (document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
+let timer = null, openId = 0, capToken = "", chart = null, carouselTimer = null, homeRandom = [];
+const viewState = { homePage: 0, catName: "all", catPage: 0 };
+
 async function api(path, o = {}) {
   const r = await fetch("/api" + path, { method: o.method || "GET", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: o.body ? JSON.stringify(o.body) : undefined });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || "error"), { code: j.error || "error", status: r.status }); return j;
 }
-
 function toast(t, k = "ok") { const d = document.createElement("div"); d.className = "toast " + k; d.textContent = t; $("toasts").append(d); setTimeout(() => d.remove(), 3600); }
+const T = k => t(k, lang);
+const cEn = c => (lang === "en" ? catEn(c) : c);
 
-// ---------- modals, header, footer ----------
+/* ---------------- theme & language ---------------- */
+function applyTheme() {
+  document.documentElement.setAttribute("data-theme", theme === "dark" ? "dark" : "light");
+  $("themeBtn").innerHTML = theme === "dark"
+    ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8 8 0 1 1 11.2 3a6.2 6.2 0 0 0 9.8 9.8z"/></svg>';
+}
+function applyLang() {
+  document.documentElement.setAttribute("lang", lang === "en" ? "en" : "bn");
+  document.querySelectorAll("[data-i18n]").forEach(el => { if (!el.dataset.dyn) el.textContent = T(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = T(el.dataset.i18nPh); });
+  $("langLbl").textContent = lang === "en" ? "English" : "বাংলা";
+  refreshUI();
+}
+$("themeBtn").onclick = () => { theme = theme === "dark" ? "light" : "dark"; localStorage.setItem("sh_theme", theme); applyTheme(); };
+$("langBtn").onclick = () => { lang = lang === "en" ? "bn" : "en"; localStorage.setItem("sh_lang", lang); applyLang(); };
+
+/* ---------------- drawer (mobile, slides from right) ---------------- */
+const openNav = () => { $("nav").classList.add("open"); $("drawerBg").classList.add("show"); $("burger").setAttribute("aria-expanded", "true"); };
+const closeNav = () => { $("nav").classList.remove("open"); $("drawerBg").classList.remove("show"); $("burger").setAttribute("aria-expanded", "false"); };
+$("burger").onclick = () => { $("nav").classList.contains("open") ? closeNav() : openNav(); };
+$("drawerBg").onclick = closeNav;
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeNav(); });
+
+/* ---------------- modals ---------------- */
 const show = id => $(id).classList.add("show"), hide = id => $(id).classList.remove("show");
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => { b.closest(".modal").classList.remove("show"); stopTimer(); });
 document.querySelectorAll(".modal").forEach(m => m.addEventListener("mousedown", e => { if (e.target === m) { m.classList.remove("show"); stopTimer(); } }));
-$("burger").onclick = () => { const o = $("nav").classList.toggle("open"); $("burger").setAttribute("aria-expanded", o); };
-const closeNav = () => { $("nav").classList.remove("open"); $("burger").setAttribute("aria-expanded", "false"); };
+
+/* ---------------- links & router ---------------- */
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-link]");
+  if (a) { closeNav(); }
+});
+window.addEventListener("hashchange", router);
 $("yr").textContent = new Date().getFullYear();
 $("soc").innerHTML = Object.entries(SOCIAL).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n}</a>`).join("");
 
-const INFO = {
-  about: ["আমাদের সম্পর্কে", "Shohojay একটি বাংলা কনটেন্ট প্ল্যাটফর্ম। এখানে প্রযুক্তি, স্বাস্থ্য, ইসলামিক শিক্ষা, সাধারণ জ্ঞান ও গল্প পড়ে আপনি ভিউ রিওয়ার্ড অর্জন করতে পারেন।\n\nআমাদের লক্ষ্য হলো ভালো বাংলা কনটেন্ট ছড়িয়ে দেওয়া এবং পাঠকদের ছোট আয়ের সুযোগ দেওয়া।"],
-  contact: ["যোগাযোগ", `যেকোনো সমস্যা বা প্রশ্নে ইমেইল করুন:\n${CONTACT_EMAIL}\n\nউইথড্র সংক্রান্ত অভিযোগে আপনার ইমেইল ও বিকাশ নম্বর উল্লেখ করুন।`],
-  payment: ["পেমেন্ট নীতি", `• প্রতি ${BATCH_VIEWS}টি বৈধ ভিউতে ৳${RATE_PER_BATCH} যোগ হয়।\n• ন্যূনতম উইথড্র ৳${MIN_WITHDRAW}।\n• পেমেন্ট বিকাশ পার্সোনাল নম্বরে পাঠানো হয়।\n• রিকোয়েস্ট যাচাইয়ের পর ম্যানুয়ালি পেমেন্ট করা হয়, তাই কিছু সময় লাগতে পারে।\n• রিজেক্ট হলে টাকা আপনার ওয়ালেটে ফেরত যায়।`],
-  terms: ["শর্তাবলি", `• নিবন্ধনের জন্য বয়স কমপক্ষে ${MIN_AGE} বছর।\n• একজন ব্যক্তি একটির বেশি অ্যাকাউন্ট খুলতে পারবেন না।\n• বট, স্ক্রিপ্ট বা কৃত্রিম উপায়ে ভিউ বাড়ানো নিষিদ্ধ। প্রমাণ পেলে অ্যাকাউন্ট ব্যান ও ব্যালেন্স বাতিল হতে পারে।\n• একই লেখা থেকে দিনে একটি ভিউই গণনা হয়।\n• প্রয়োজনে নীতিমালা পরিবর্তনের অধিকার সাইট কর্তৃপক্ষের থাকবে।`],
-  reset: ["পাসওয়ার্ড ভুলে গেলে", `ইমেইলে রিসেট লিংক পাঠানোর ব্যবস্থা নেই। পাসওয়ার্ড ভুলে গেলে আপনার নিবন্ধিত ইমেইল ও মোবাইল নম্বর দিয়ে ${CONTACT_EMAIL} ঠিকানায় ইমেইল করুন। যাচাইয়ের পর অ্যাডমিন নতুন পাসওয়ার্ড সেট করে দেবেন।`],
-  privacy: ["গোপনীয়তা নীতি", "আমরা আপনার নাম, মোবাইল নম্বর, জন্ম তারিখ, ইমেইল ও বিকাশ নম্বর শুধু অ্যাকাউন্ট পরিচালনা ও পেমেন্টের জন্য ব্যবহার করি।\n\nআপনার তথ্য তৃতীয় পক্ষের কাছে বিক্রি করা হয় না। পাসওয়ার্ড হ্যাশ করা অবস্থায় সংরক্ষিত থাকে, তাই কেউ আসল পাসওয়ার্ড দেখতে পারে না।"]
-};
-function showInfo(k) { $("iTitle").textContent = INFO[k][0]; $("iBody").textContent = INFO[k][1]; closeNav(); show("infoModal"); }
-const view = v => { $("home").classList.toggle("hide", v === "dash"); $("dash").classList.toggle("hide", v !== "dash"); if (v === "dash") loadDash(); scrollTo(0, 0); };
-function go(k) {
-  closeNav(); document.querySelectorAll(".modal").forEach(m => m.classList.remove("show"));
-  if (k === "dash") { if (!user) { openAuth("login"); return; } view("dash"); return; }
-  view("home"); if (k !== "home") setTimeout(() => $(k)?.scrollIntoView({ behavior: "smooth" }), 30);
+function router() {
+  clearInterval(carouselTimer);
+  const raw = location.hash.replace(/^#\/?/, "");
+  const parts = raw.split("/").filter(Boolean);
+  const sec = parts[0] || "home";
+  const param = decodeURIComponent(parts.slice(1).join("/"));
+  if (sec === "cat") {
+    if (param !== viewState.catName) { viewState.catName = param || "all"; viewState.catPage = 0; }
+    renderCategory();
+  } else if (sec === "post") renderPost(param);
+  else if (sec === "info") renderInfo(param);
+  else if (sec === "how") renderHow();
+  else if (sec === "dash") renderDash();
+  else if (sec === "profile") renderProfile();
+  else renderHome();
+  window.scrollTo(0, 0);
 }
-document.addEventListener("click", e => {
-  const g = e.target.closest("[data-go]"), i = e.target.closest("[data-info]"), c = e.target.closest("[data-cat]");
-  if (g) { e.preventDefault(); go(g.dataset.go); } else if (i) { e.preventDefault(); document.querySelectorAll(".modal").forEach(m => m.classList.remove("show")); showInfo(i.dataset.info); }
-  else if (c) { e.preventDefault(); cat = c.dataset.cat; view("home"); renderChips(); renderPosts(); setTimeout(() => $("feed").scrollIntoView({ behavior: "smooth" }), 30); }
-});
-$("toDash").onclick = () => { hide("profModal"); view("dash"); };
-$("profileBtn").onclick = () => { closeNav(); show("profModal"); };
-$("loginBtn").onclick = () => openAuth("login");
 
-// ---------- auth UI (accounts are stored in Cloudflare D1) ----------
+/* ---------------- auth UI ---------------- */
+const SRV = { bad_name: "পুরো নাম লিখুন।", bad_mobile: "সঠিক মোবাইল নম্বর দিন (01XXXXXXXXX)।", bad_gender: "লিঙ্গ বাছাই করুন।", bad_birthday: "সঠিক জন্ম তারিখ দিন।", underage: `নিবন্ধনের জন্য বয়স কমপক্ষে ${MIN_AGE} বছর হতে হবে।`, mobile_used: "এই মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট খোলা হয়েছে।", email_used: "এই ইমেইল দিয়ে আগেই অ্যাকাউন্ট খোলা হয়েছে।", bad_email: "ইমেইল সঠিক নয়।", weak_password: "পাসওয়ার্ড ৮-৭২ অক্ষরের হতে হবে এবং অক্ষর ও সংখ্যা দুটোই থাকতে হবে।", bad_captcha: "ক্যাপচা ভুল হয়েছে, নতুন কোড দেখে আবার লিখুন।", bad_credentials: "ইমেইল বা পাসওয়ার্ড ভুল।", too_many: "অনেকবার ভুল হয়েছে। ১৫ মিনিট পরে আবার চেষ্টা করুন।", wrong_password: "বর্তমান পাসওয়ার্ড ভুল।", banned: "আপনার অ্যাকাউন্ট ব্যান করা হয়েছে।", bad_bkash: "১১ ডিজিটের সঠিক নম্বর দিন (01 দিয়ে শুরু)।", min_amount: `ন্যূনতম উইথড্র ${MIN_WITHDRAW} টাকা।`, no_bkash: "আগে বিকাশ নম্বর সেভ করুন।", low_balance: "ব্যালেন্স যথেষ্ট নয়।", not_configured: "সার্ভার সেটিং অসম্পূর্ণ (README ধাপ ৬ দেখুন)।", login_required: "আবার লগইন করুন।", too_fast: "আরও কিছুক্ষণ পড়ুন।", bad_ticket: "আবার চেষ্টা করুন।", expired: "আবার চেষ্টা করুন।", bad_image: "ছবি সঠিক নয়।", image_too_big: "ছবি খুব বড়। ছোট ছবি ব্যবহার করুন।" };
+const msgOf = c => SRV[c] || "কিছু একটা সমস্যা হয়েছে, আবার চেষ্টা করুন।";
+function setMe(me) { profile = me; user = me ? { email: me.email } : null; refreshUI(); }
+function refreshUI() {
+  $("loginBtn").classList.toggle("hide", !!user); $("profileBtn").classList.toggle("hide", !user); $("navDash").classList.toggle("hide", !user);
+  if (user && profile) {
+    $("profileBtn").textContent = (profile.name || user.email).split(" ")[0]; $("profileBtn").dataset.dyn = "1";
+    $("profileBtn").onclick = () => { closeNav(); location.hash = "#/profile"; };
+  } else if (!user) { $("profileBtn").dataset.dyn = ""; }
+  if (!user && (location.hash === "#/dash" || location.hash === "#/profile")) location.hash = "#/";
+}
 function openAuth(tab) { closeNav(); setTab(tab); show("authModal"); }
-function setTab(t) {
-  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
-  $("pLogin").classList.toggle("hide", t !== "login"); $("pReg").classList.toggle("hide", t !== "reg"); if (t === "reg") newCaptcha();
+function setTab(tab) {
+  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  $("pLogin").classList.toggle("hide", tab !== "login"); $("pReg").classList.toggle("hide", tab !== "reg"); if (tab === "reg") newCaptcha();
 }
 document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => setTab(b.dataset.tab));
 async function newCaptcha() {
   $("rCap").value = ""; try { const r = await api("/captcha"); capToken = r.token; $("capImg").src = "data:image/svg+xml;utf8," + encodeURIComponent(r.svg); } catch (e) { toast("ক্যাপচা লোড হয়নি, নতুন কোড চাপুন।", "err"); }
 }
 $("capNew").onclick = newCaptcha;
-function calcAge(s) { if (!s) return null; const b = new Date(s), t = new Date(); if (isNaN(b) || b > t) return null; let a = t.getFullYear() - b.getFullYear(); if (t < new Date(t.getFullYear(), b.getMonth(), b.getDate())) a--; return a; }
+function calcAge(s) { if (!s) return null; const b = new Date(s), tt = new Date(); if (isNaN(b) || b > tt) return null; let a = tt.getFullYear() - b.getFullYear(); if (tt < new Date(tt.getFullYear(), b.getMonth(), b.getDate())) a--; return a; }
 $("rDob").onchange = () => { const a = calcAge($("rDob").value); $("rAge").value = a === null ? "" : a + " বছর"; };
-const SRV = { bad_name: "পুরো নাম লিখুন।", bad_mobile: "সঠিক মোবাইল নম্বর দিন (01XXXXXXXXX)।", bad_gender: "লিঙ্গ বাছাই করুন।", bad_birthday: "সঠিক জন্ম তারিখ দিন।", underage: `নিবন্ধনের জন্য বয়স কমপক্ষে ${MIN_AGE} বছর হতে হবে।`, mobile_used: "এই মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট খোলা হয়েছে।", email_used: "এই ইমেইল দিয়ে আগেই অ্যাকাউন্ট খোলা হয়েছে।", bad_email: "ইমেইল সঠিক নয়।", weak_password: "পাসওয়ার্ড ৮-৭২ অক্ষরের হতে হবে এবং অক্ষর ও সংখ্যা দুটোই থাকতে হবে।", bad_captcha: "ক্যাপচা ভুল হয়েছে, নতুন কোড দেখে আবার লিখুন।", bad_credentials: "ইমেইল বা পাসওয়ার্ড ভুল।", too_many: "অনেকবার ভুল হয়েছে। ১৫ মিনিট পরে আবার চেষ্টা করুন।", wrong_password: "বর্তমান পাসওয়ার্ড ভুল।", banned: "আপনার অ্যাকাউন্ট ব্যান করা হয়েছে।", bad_bkash: "১১ ডিজিটের সঠিক নম্বর দিন (01 দিয়ে শুরু)।", min_amount: `ন্যূনতম উইথড্র ${MIN_WITHDRAW} টাকা।`, no_bkash: "আগে বিকাশ নম্বর সেভ করুন।", low_balance: "ব্যালেন্স যথেষ্ট নয়।", not_configured: "সার্ভার সেটিং অসম্পূর্ণ (README ধাপ ৬ দেখুন)।", login_required: "আবার লগইন করুন।", too_fast: "আরও কিছুক্ষণ পড়ুন।", bad_ticket: "আবার চেষ্টা করুন।", expired: "আবার চেষ্টা করুন।" };
-const msgOf = c => SRV[c] || "কিছু একটা সমস্যা হয়েছে, আবার চেষ্টা করুন।";
-function refreshUI() {
-  $("loginBtn").classList.toggle("hide", !!user); $("profileBtn").classList.toggle("hide", !user); $("navDash").classList.toggle("hide", !user);
-  if (user && profile) {
-    $("profileBtn").textContent = (profile.name || user.email).split(" ")[0]; $("profName").textContent = profile.name || "প্রোফাইল"; $("profEmail").textContent = user.email;
-    $("profMore").textContent = `বয়স ${profile.age || "-"} • মোবাইল ${profile.mobile || "-"}` + (profile.banned ? " • অ্যাকাউন্ট ব্যান করা" : "");
-  } else if (!$("dash").classList.contains("hide")) view("home");
-}
-function setMe(me) { profile = me; user = me ? { email: me.email } : null; refreshUI(); }
+$("loginBtn").onclick = () => openAuth("login");
 $("loginGo").onclick = async () => {
   const m = $("loginMsg"); m.className = "msg"; m.textContent = "অপেক্ষা করুন...";
   try { const r = await api("/login", { method: "POST", body: { email: $("lEmail").value.trim(), password: $("lPass").value } }); setMe(r.me); hide("authModal"); $("lPass").value = ""; m.textContent = ""; toast("স্বাগতম!"); }
   catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); }
 };
-$("forgot").onclick = e => { e.preventDefault(); hide("authModal"); showInfo("reset"); };
 $("regGo").onclick = async () => {
-  const m = $("regMsg"), err = t => { m.className = "msg err"; m.textContent = t; };
+  const m = $("regMsg"), err = tx => { m.className = "msg err"; m.textContent = tx; };
   const d = { name: $("rName").value.trim(), mobile: $("rMobile").value.trim(), gender: $("rGender").value, birthday: $("rDob").value }, pass = $("rPass").value;
   if (d.name.length < 3) return err("পুরো নাম লিখুন।");
   if (!/^01[3-9]\d{8}$/.test(d.mobile)) return err(SRV.bad_mobile);
@@ -93,46 +127,122 @@ $("regGo").onclick = async () => {
   try { const r = await api("/register", { method: "POST", body: { ...d, email: $("rEmail").value.trim(), password: pass, captchaToken: capToken, captcha: $("rCap").value.trim() } }); setMe(r.me); hide("authModal"); m.textContent = ""; toast("অ্যাকাউন্ট তৈরি হয়েছে। স্বাগতম!"); }
   catch (e) { newCaptcha(); err(msgOf(e.code)); }
 };
-$("logoutBtn").onclick = async () => { try { await api("/logout", { method: "POST" }); } catch { } setMe(null); hide("profModal"); view("home"); toast("লগআউট হয়েছে।"); };
-$("cpGo").onclick = async () => {
-  const m = $("cpMsg");
-  try { await api("/password", { method: "POST", body: { old: $("cpOld").value, new: $("cpNew").value } }); m.className = "msg ok"; m.textContent = "পাসওয়ার্ড বদলানো হয়েছে।"; $("cpOld").value = $("cpNew").value = ""; }
-  catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); }
-};
-async function init() { try { setMe((await api("/me")).me); } catch { setMe(null); } }
+async function logout() { try { await api("/logout", { method: "POST" }); } catch { } setMe(null); location.hash = "#/"; toast("লগআউট হয়েছে।"); }
+$("logoutBtn") && ($("logoutBtn").onclick = logout);
 
-// ---------- posts ----------
-const thumb = p => p.image || art(p.category);
+/* ---------------- posts ---------------- */
 async function loadPosts() {
-  let dbp = []; try { const r = await api("/posts"); dbp = r.posts; vmap = r.views || {}; } catch (e) { console.warn("posts:", e.message); }
-  posts = [...dbp, ...SEED.filter(s => !dbp.some(p => p.title === s.title))].map(p => ({ ...p, views: vmap[p.id] || 0 })); renderChips(); renderPosts();
+  let dbp = []; try { const r = await api("/posts"); dbp = r.posts; views = r.views || {}; pageViews = r.pageViews || {}; } catch (e) { console.warn("posts:", e.message); }
+  posts = [...dbp, ...SEED.filter(s => !dbp.some(p => p.title === s.title))].map(p => ({ ...p, views: views[p.id] || 0, pviews: pageViews[p.id] || 0 }));
 }
-function renderChips() {
-  const all = ["সব", ...new Set([...CATS, ...posts.map(p => p.category)])];
-  $("chips").innerHTML = all.map(c => `<button class="chip ${c === cat ? "on" : ""}" data-c="${esc(c)}">${esc(c)}</button>`).join("");
-  $("chips").querySelectorAll(".chip").forEach(b => b.onclick = () => { cat = b.dataset.c; renderChips(); renderPosts(); });
+async function loadBanners() { try { const r = await api("/banners"); banners = r.banners || []; } catch (e) { banners = []; } }
+
+function pager(cur, total, key) {
+  if (total <= 1) return "";
+  let b = `<div class="pager">`;
+  b += `<button class="pg" data-page="${Math.max(0, cur - 1)}" ${cur === 0 ? "disabled" : ""}>‹ ${esc(T("prev"))}</button>`;
+  for (let i = 0; i < total; i++) b += `<button class="pg ${i === cur ? "on" : ""}" data-page="${i}">${i + 1}</button>`;
+  b += `<button class="pg" data-page="${Math.min(total - 1, cur + 1)}" ${cur === total - 1 ? "disabled" : ""}>${esc(T("next"))} ›</button>`;
+  return b + `</div>`;
 }
-$("q").oninput = renderPosts;
-function renderPosts() {
-  const k = $("q").value.trim().toLowerCase();
-  const list = posts.filter(p => (cat === "সব" || p.category === cat) && (!k || (p.title + p.content).toLowerCase().includes(k)));
-  $("emptyPosts").classList.toggle("hide", list.length > 0);
-  $("posts").innerHTML = list.map(p => `<article class="card post"><img src="${esc(thumb(p))}" alt="" loading="lazy" data-fb="${esc(p.category)}">
-    <div class="in"><span class="badge">${esc(p.category)}</span><h3>${esc(p.title)}</h3><p>${esc((p.content || "").replace(/\n+/g, " ").slice(0, 85))}...</p>
-    <div class="meta"><span class="num">👁 ${p.views || 0}</span><button class="btn sm or" data-id="${esc(p.id)}">পড়ুন</button></div></div></article>`).join("");
-  $("posts").querySelectorAll("img").forEach(i => i.onerror = () => { i.onerror = null; i.src = art(i.dataset.fb); });
-  $("posts").querySelectorAll("button[data-id]").forEach(b => b.onclick = () => openPost(posts.find(p => p.id === b.dataset.id)));
+function bindPager() {
+  $("view").querySelectorAll("[data-page]").forEach(b => b.onclick = () => {
+    const p = +b.dataset.page;
+    if (location.hash.startsWith("#/cat")) viewState.catPage = p; else viewState.homePage = p;
+    router();
+  });
+}
+function postCard(p) {
+  const v = p.pviews || pageViews[p.id] || 0;
+  return `<article class="card post"><a href="#/post/${encodeURIComponent(p.id)}" data-link="post"><img src="${esc(thumb(p))}" alt="" loading="lazy" data-fb="${esc(p.category)}"></a>
+    <div class="in"><span class="badge">${esc(cEn(p.category))}</span>
+    <h3><a href="#/post/${encodeURIComponent(p.id)}" data-link="post">${esc(p.title)}</a></h3>
+    <p>${esc((p.content || "").replace(/\n+/g, " ").slice(0, 90))}...</p>
+    <div class="meta"><span class="num ict">${eyeIcon}<span>${v || 0}</span></span><a class="btn sm or" href="#/post/${encodeURIComponent(p.id)}" data-link="post">${esc(T("read"))}</a></div></div></article>`;
+}
+function chipsHTML(active) {
+  const all = ["all", ...CATS.map(c => c.bn)];
+  return `<div class="chips">` + all.map(c => `<a class="chip ${c === active ? "on" : ""}" href="#/cat/${encodeURIComponent(c)}" data-link="cat">${esc(c === "all" ? T("all") : cEn(c))}</a>`).join("") + `</div>`;
 }
 
-// ---------- reader + server-checked timer ----------
+/* ---------------- home ---------------- */
+const prog = w => `<div class="prog" style="margin:10px 0"><i style="width:${Math.max(0, Math.min(100, w))}%"></i></div>`;
+function heroHTML() {
+  if (!banners.length) {
+    return `<div class="hero"><div><h1>${esc(T("slogan"))}</h1><p>${esc(T("sloganSub"))}</p>
+      <div class="cta"><a class="btn or big" href="#/cat/all" data-link="content">${esc(T("start"))}</a><a class="btn ghost big" href="#/how" data-link="how">${esc(T("learn"))}</a></div></div>
+      <div class="glass"><small>${esc(T("per200"))}</small><b>৳ 0.15</b>${prog(70)}<small class="num">140 / 200 ${esc(T("views"))} (উদাহরণ)</small></div></div>`;
+  }
+  const slides = banners.map((b, i) => `<div class="slide ${i === 0 ? "on" : ""}" style="${b.image ? `background-image:linear-gradient(rgba(8,22,40,.45),rgba(8,22,40,.62)),url('${esc(b.image)}')` : ''}">
+      <div class="inner"><h1>${esc(b.title)}</h1>${b.subtitle ? `<p>${esc(b.subtitle)}</p>` : ""}${b.cta_label ? `<a class="btn or big" href="${esc(b.cta_target || "#/cat/all")}" ${b.cta_target && /^https?:/.test(b.cta_target) ? 'target="_blank"' : ""}>${esc(b.cta_label)}</a>` : ""}</div></div>`).join("");
+  const dots = banners.map((_, i) => `<button data-dot="${i}" class="${i === 0 ? "on" : ""}" aria-label="slide ${i + 1}"></button>`).join("");
+  return `<div class="hero carousel" id="carousel" data-count="${banners.length}" data-idx="0" data-auto="1">${slides}
+    <button class="cnav prev" data-c="prev" aria-label="prev">‹</button><button class="cnav next" data-c="next" aria-label="next">›</button>
+    <div class="dots" id="dots">${dots}</div></div>`;
+}
+function goSlide(i) {
+  const c = $("carousel"); if (!c) return; const n = +c.dataset.count; i = (i + n) % n;
+  c.querySelectorAll(".slide").forEach((s, idx) => s.classList.toggle("on", idx === i));
+  c.dataset.idx = i; $("dots").querySelectorAll("button").forEach((d, idx) => d.classList.toggle("on", idx === i));
+}
+function startCarousel() {
+  const c = $("carousel"); if (!c || c.dataset.auto !== "1") return;
+  clearInterval(carouselTimer);
+  carouselTimer = setInterval(() => goSlide((+c.dataset.idx) + 1), 5000);
+}
+function renderHome() {
+  const list = [...posts];
+  if (!list.length) { $("view").innerHTML = `<div class="hero"><div><h1>${esc(T("slogan"))}</h1><p>${esc(T("sloganSub"))}</p><div class="cta"><a class="btn or big" href="#/cat/all" data-link="content">${esc(T("start"))}</a></div></div></div><div class="skel"></div>`; return; }
+  const random = homeRandom.length ? homeRandom : ([...posts].sort(() => Math.random() - 0.5));
+  const total = Math.ceil(Math.min(30, random.length) / PER_HOME);
+  const page = Math.min(viewState.homePage, total - 1); viewState.homePage = page;
+  const slice = random.slice(page * PER_HOME, page * PER_HOME + PER_HOME);
+  $("view").innerHTML = `
+    ${heroHTML()}
+    <div class="strip"><div><b>৳ 0.15</b><small>${esc(T("per200"))}</small></div><div><b>৳ 10</b><small>${esc(T("minwd"))}</small></div><div><b>bKash</b><small>${esc(T("bkashPay"))}</small></div><div><b>৮s</b><small>${esc(T("read8"))}</small></div></div>
+    <h2 class="sec" id="how">${esc(T("howTitle"))}</h2>
+    <div class="steps">
+      <div class="card step"><div class="n">1</div><b>${esc(T("step1t"))}</b><p>${esc(T("step1d"))}</p></div>
+      <div class="card step"><div class="n">2</div><b>${esc(T("step2t"))}</b><p>${esc(T("step2d"))}</p></div>
+      <div class="card step"><div class="n">3</div><b>${esc(T("step3t"))}</b><p>${esc(T("step3d"))}</p></div>
+    </div>
+    <div class="secrow"><h2 class="sec">${esc(T("randomTitle"))}</h2><div class="tools"><input id="q" type="search" data-i18n-ph="searchPh" placeholder="${esc(T("searchPh"))}" aria-label="search"><div class="chips" id="chips">${chipsHTML("all")}</div></div></div>
+    <div class="grid" id="posts">${slice.map(postCard).join("")}</div>
+    ${pager(page, total)}
+    <p class="msg" id="emptyPosts">${esc(T("noPosts"))}</p>`;
+  startCarousel();
+  $("posts").querySelectorAll("img").forEach(i => i.onerror = () => { i.onerror = null; i.src = art(i.dataset.fb); });
+  $("q") && ($("q").oninput = () => { const k = $("q").value.trim().toLowerCase(); const f = [...posts].filter(p => (!k || (p.title + p.content).toLowerCase().includes(k))).slice(0, PER_HOME); $("posts").innerHTML = f.length ? f.map(postCard).join("") : ""; $("emptyPosts").style.display = f.length ? "none" : "block"; $("posts").querySelectorAll("img").forEach(i => i.onerror = () => { i.onerror = null; i.src = art(i.dataset.fb); }); });
+  const c = $("carousel"); if (c) { c.querySelectorAll("[data-c]").forEach(b => b.onclick = () => goSlide(+c.dataset.idx + (b.dataset.c === "next" ? 1 : -1))); $("dots").querySelectorAll("[data-dot]").forEach(b => b.onclick = () => goSlide(+b.dataset.dot)); }
+  bindPager();
+}
+
+/* ---------------- category page ---------------- */
+function renderCategory() {
+  const name = viewState.catName === "all" ? "all" : viewState.catName;
+  const list = posts.filter(p => name === "all" || p.category === name);
+  const total = Math.max(1, Math.ceil(list.length / PER_CAT));
+  const page = Math.min(viewState.catPage, total - 1); viewState.catPage = page;
+  const slice = list.slice(page * PER_CAT, page * PER_CAT + PER_CAT);
+  $("view").innerHTML = `
+    <div class="sechead"><a class="back" href="#/" data-link="home">‹ ${esc(T("backHome"))}</a>
+      <h1>${esc(name === "all" ? T("allContent") : cEn(name))}</h1>
+      <p class="sub">${list.length} ${esc(T("posts"))}</p></div>
+    <div class="tools"><input id="q" type="search" data-i18n-ph="searchPh" placeholder="${esc(T("searchPh"))}" aria-label="search"><div class="chips" id="chips">${chipsHTML(name)}</div></div>
+    <div class="grid" id="posts">${slice.length ? slice.map(postCard).join("") : ""}</div>
+    ${pager(page, total)}<p class="msg" id="emptyPosts">${esc(T("noPosts"))}</p>`;
+  $("posts").querySelectorAll("img").forEach(i => i.onerror = () => { i.onerror = null; i.src = art(i.dataset.fb); });
+  $("q") && ($("q").oninput = () => { const k = $("q").value.trim().toLowerCase(); const f = list.filter(p => (!k || (p.title + p.content).toLowerCase().includes(k))); const tot = Math.max(1, Math.ceil(f.length / PER_CAT)); const pg = Math.min(viewState.catPage, tot - 1); $("posts").innerHTML = f.slice(pg * PER_CAT, pg * PER_CAT + PER_CAT).map(postCard).join("") || ""; $("emptyPosts").style.display = f.length ? "none" : "block"; });
+  bindPager();
+}
+
+/* ---------------- post page ---------------- */
 function stopTimer() { clearInterval(timer); timer = null; openId++; }
-function openPost(p) {
-  stopTimer(); const my = openId; $("rCat").textContent = p.category; $("rTitle").textContent = p.title; $("rBody").textContent = p.content;
-  const im = $("rImg"); im.onerror = () => { im.onerror = null; im.src = art(p.category); }; im.src = thumb(p);
-  $("rBar").style.width = "0"; const m = $("rMsg"); m.className = "msg"; m.textContent = ""; show("readerModal");
-  if (!user) { m.textContent = "ভিউয়ের আয় পেতে লগইন করুন।"; return; }
+function startRead(p) {
+  stopTimer(); const my = openId; const m = $("rMsg"); if (!m) return;
+  if (!user) { m.textContent = T("loginToEarn"); return; }
   if (profile && profile.banned) { m.className = "msg err"; m.textContent = SRV.banned; return; }
-  m.textContent = "অপেক্ষা করুন...";
+  m.textContent = T("wait");
   api("/view/start", { method: "POST", body: { postId: p.id } }).then(r => {
     if (my !== openId) return; const total = r.seconds; let left = total; m.textContent = `ভিউ গণনার জন্য আর ${left} সেকেন্ড পড়ুন...`;
     timer = setInterval(async () => {
@@ -140,44 +250,154 @@ function openPost(p) {
       left--; $("rBar").style.width = ((total - left) / total * 100) + "%";
       if (left > 0) { m.textContent = `ভিউ গণনার জন্য আর ${left} সেকেন্ড পড়ুন...`; return; }
       clearInterval(timer); timer = null;
-      try {
-        const c = await api("/view/claim", { method: "POST", body: { ticket: r.ticket } }); profile = c.me; m.className = "msg ok";
-        if (c.counted) { m.textContent = "✅ ভিউ গণনা হয়েছে!"; p.views = (p.views || 0) + 1; renderPosts(); toast("ভিউ যোগ হয়েছে"); } else { m.className = "msg"; m.textContent = "আজ এই লেখার ভিউ আপনি আগেই পেয়েছেন। অন্য লেখা পড়ুন।"; }
-      } catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); }
+      try { const c = await api("/view/claim", { method: "POST", body: { ticket: r.ticket } }); profile = c.me; m.className = "msg ok"; if (c.counted) { m.textContent = T("counted"); p.views = (p.views || 0) + 1; toast("ভিউ যোগ হয়েছে"); } else { m.className = "msg"; m.textContent = T("already"); } } catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); }
     }, 1000);
   }).catch(e => { m.className = "msg err"; m.textContent = msgOf(e.code); });
 }
+function renderPost(id) {
+  const p = posts.find(x => x.id === id) || SEED.find(x => x.id === id);
+  if (!p) { notFound(); return; }
+  const v = pageViews[p.id] || p.pviews || 0;
+  $("view").innerHTML = `<a class="back" href="#/cat/${encodeURIComponent(p.category)}" data-link="cat">‹ ${esc(T("back"))}</a>
+    <article class="card postpage">
+      <span class="badge">${esc(cEn(p.category))}</span>
+      <h1>${esc(p.title)}</h1>
+      ${p.image ? `<img class="full" src="${esc(p.image)}" data-fb="${esc(p.category)}" alt="">` : ""}
+      <div class="meta"><span class="num ict">${eyeIcon}<span id="pvCount">${v || 0}</span> ${esc(T("views"))}</span></div>
+      <div class="article">${esc(p.content)}</div>
+      <div class="prog" style="margin-top:16px"><i id="rBar"></i></div><div class="msg" id="rMsg"></div>
+    </article>`;
+  $("view").querySelectorAll("img").forEach(i => i.onerror = () => { i.onerror = null; i.src = art(i.dataset.fb); });
+  api("/view/page", { method: "POST", body: { postId: p.id } }).then(r => { const e = $("pvCount"); if (e && r.views != null) e.textContent = r.views; pageViews[p.id] = r.views; }).catch(() => { });
+  startRead(p);
+}
+function notFound() {
+  $("view").innerHTML = `<div class="center"><h1>${esc(T("notFound"))}</h1><a class="btn or" href="#/" data-link="home">${esc(T("goHome"))}</a></div>`;
+}
 
-// ---------- dashboard ----------
-async function loadDash() {
-  if (!user) return;
+/* ---------------- how ---------------- */
+function renderHow() {
+  $("view").innerHTML = `<div class="sechead"><a class="back" href="#/" data-link="home">‹ ${esc(T("backHome"))}</a><h1>${esc(T("howTitle"))}</h1></div>
+    <div class="steps">
+      <div class="card step"><div class="n">1</div><b>${esc(T("step1t"))}</b><p>${esc(T("step1d"))}</p></div>
+      <div class="card step"><div class="n">2</div><b>${esc(T("step2t"))}</b><p>${esc(T("step2d"))}</p></div>
+      <div class="card step"><div class="n">3</div><b>${esc(T("step3t"))}</b><p>${esc(T("step3d"))}</p></div>
+    </div>
+    <h2 class="sec">${esc(T("payment"))}</h2><div class="card pad info">• প্রতি ${BATCH_VIEWS}টি বৈধ ভিউতে ৳${RATE_PER_BATCH} যোগ হয়।<br>• ন্যূনতম উইথড্র ৳${MIN_WITHDRAW}।<br>• পেমেন্ট বিকাশ পার্সোনাল নম্বরে পাঠানো হয়।</div>`;
+}
+
+/* ---------------- info pages ---------------- */
+const INFO = {
+  about: { bn: "আমাদের সম্পর্কে", en: "About us", bnBody: "Shohojay একটি বাংলা কনটেন্ট প্ল্যাটফর্ম। এখানে প্রযুক্তি, স্বাস্থ্য, ইসলামিক শিক্ষা, সাধারণ জ্ঞান ও গল্প পড়ে আপনি ভিউ রিওয়ার্ড অর্জন করতে পারেন।\n\nআমাদের লক্ষ্য হলো ভালো বাংলা কনটেন্ট ছড়িয়ে দেওয়া এবং পাঠকদের ছোট আয়ের সুযোগ দেওয়া।", enBody: "Shohojay is a Bangla content platform. Read technology, health, Islamic learning, general knowledge and stories to earn view rewards.\n\nOur goal is to spread good Bangla content and give readers a small earning opportunity." },
+  contact: { bn: "যোগাযোগ", en: "Contact", bnBody: `যেকোনো সমস্যা বা প্রশ্নে ইমেইল করুন:\n${CONTACT_EMAIL}\n\nউইথড্র সংক্রান্ত অভিযোগে আপনার ইমেইল ও বিকাশ নম্বর উল্লেখ করুন।`, enBody: `For any problem or question, email us:\n${CONTACT_EMAIL}\n\nFor withdrawal issues, mention your email and bKash number.` },
+  payment: { bn: "পেমেন্ট নীতি", en: "Payment policy", bnBody: `• প্রতি ${BATCH_VIEWS}টি বৈধ ভিউতে ৳${RATE_PER_BATCH} যোগ হয়।\n• ন্যূনতম উইথড্র ৳${MIN_WITHDRAW}।\n• পেমেন্ট বিকাশ পার্সোনাল নম্বরে পাঠানো হয়।\n• রিকোয়েস্ট যাচাইয়ের পর ম্যানুয়ালি পেমেন্ট করা হয়, তাই কিছু সময় লাগতে পারে।\n• রিজেক্ট হলে টাকা ওয়ালেটে ফেরত যায়।`, enBody: `• ৳${RATE_PER_BATCH} is added per ${BATCH_VIEWS} valid views.\n• Minimum withdrawal is ৳${MIN_WITHDRAW}.\n• Payment is sent to your bKash personal number.\n• Payment is made manually after verification, so it may take some time.\n• If rejected, the amount is refunded to your wallet.` },
+  terms: { bn: "শর্তাবলি", en: "Terms", bnBody: `• নিবন্ধনের জন্য বয়স কমপক্ষে ${MIN_AGE} বছর।\n• একজন ব্যক্তি একটির বেশি অ্যাকাউন্ট খুলতে পারবেন না।\n• বট, স্ক্রিপ্ট বা কৃত্রিম উপায়ে ভিউ বাড়ানো নিষিদ্ধ।\n• একই লেখা থেকে দিনে একটি ভিউই গণনা হয় (আয়ের জন্য)।\n• প্রয়োজনে নীতিমালা পরিবর্তনের অধিকার সাইট কর্তৃপক্ষের থাকবে।`, enBody: `• Minimum age for registration is ${MIN_AGE} years.\n• One person may not open more than one account.\n• Bots, scripts or artificial view inflation are forbidden.\n• Only one view per article per day counts (for earnings).\n• The site reserves the right to change these rules.` },
+  privacy: { bn: "গোপনীয়তা নীতি", en: "Privacy policy", bnBody: "আমরা আপনার নাম, মোবাইল নম্বর, জন্ম তারিখ, ইমেইল ও বিকাশ নম্বর শুধু অ্যাকাউন্ট পরিচালনা ও পেমেন্টের জন্য ব্যবহার করি।\n\nআপনার তথ্য তৃতীয় পক্ষের কাছে বিক্রি করা হয় না। পাসওয়ার্ড হ্যাশ করা অবস্থায় সংরক্ষিত থাকে।", enBody: "We use your name, mobile number, birth date, email and bKash number only for account management and payments.\n\nYour data is never sold to third parties. Passwords are stored hashed." }
+};
+function renderInfo(key) {
+  const i = INFO[key]; if (!i) { notFound(); return; }
+  $("view").innerHTML = `<div class="sechead"><a class="back" href="#/" data-link="home">‹ ${esc(T("backHome"))}</a><h1>${esc(lang === "en" ? i.en : i.bn)}</h1></div>
+    <div class="card pad info">${esc(lang === "en" ? i.enBody : i.bnBody).replace(/\n/g, "<br>")}</div>`;
+}
+
+/* ---------------- profile (details + photo) ---------------- */
+async function readImage(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => { const img = new Image(); img.onload = () => { const max = 420; let w = img.width, h = img.height; if (w > max || h > max) { const r = Math.min(max / w, max / h); w = Math.round(w * r); h = Math.round(h * r); } const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").drawImage(img, 0, 0, w, h); res(c.toDataURL("image/jpeg", 0.82)); }; img.onerror = rej; img.src = fr.result; };
+    fr.onerror = rej; fr.readAsDataURL(file);
+  });
+}
+function renderProfile() {
+  if (!user) { openAuth("login"); return; }
+  const p = profile;
+  const av = p.avatar || "";
+  const created = (p.created_at || "").slice(0, 10) || "-";
+  $("view").innerHTML = `<div class="sechead"><a class="back" href="#/" data-link="home">‹ ${esc(T("backHome"))}</a><h1>${esc(p.name || T("profile"))}</h1></div>
+    <div class="two">
+      <div class="card pad profcard">
+        <div class="avwrap">${av ? `<img id="avImg" class="avatar" src="${esc(av)}" alt="">` : `<div id="avImg" class="avatar letter">${esc((p.name || "?").trim()[0] || "?")}</div>`}</div>
+        <label class="btn sm" style="margin-top:10px;display:inline-block">${esc(T("uploadPhoto"))}<input id="avIn" type="file" accept="image/*" hidden></label>
+        <div class="msg" id="avMsg"></div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" id="toDash">${esc(T("toDash"))}</button><button class="btn red sm" id="pLogout">${esc(T("logout"))}</button></div>
+      </div>
+      <div class="card pad">
+        <h3 style="margin-top:0">${esc(T("details"))}</h3>
+        <table class="kv"><tbody>
+          <tr><td>${esc(T("profile"))}</td><td>${esc(p.name || "-")}</td></tr>
+          <tr><td>ইমেইল</td><td class="num">${esc(p.email)}</td></tr>
+          <tr><td>মোবাইল</td><td class="num">${esc(p.mobile || "-")}</td></tr>
+          <tr><td>লিঙ্গ</td><td>${esc(p.gender || "-")}</td></tr>
+          <tr><td>জন্ম তারিখ</td><td class="num">${esc(p.birthday || "-")}</td></tr>
+          <tr><td>${esc(T("accAge"))}</td><td class="num">${esc(created)}</td></tr>
+          <tr><td>${esc(T("balance"))}</td><td class="num">৳ ${money(p.balance)}</td></tr>
+          <tr><td>${esc(T("totalEarned"))}</td><td class="num">৳ ${money(p.totalEarned)}</td></tr>
+          <tr><td>${esc(T("totalViews"))}</td><td class="num">${p.totalViews || 0}</td></tr>
+          ${p.banned ? `<tr><td></td><td style="color:#dc2626">${esc(T("banned"))}</td></tr>` : ""}
+        </tbody></table>
+      </div>
+    </div>
+    <div class="card pad" style="margin-top:16px">
+      <details><summary style="cursor:pointer;font-weight:600">${esc(T("cp"))}</summary>
+        <label for="ppOld">${esc(T("curPass"))}</label><input id="ppOld" type="password" autocomplete="current-password">
+        <label for="ppNew">${esc(T("newPass"))}</label><input id="ppNew" type="password" autocomplete="new-password">
+        <button class="btn sm" style="margin-top:8px" id="ppGo">${esc(T("change"))}</button><div class="msg" id="ppMsg"></div>
+      </details>
+    </div>`;
+  $("toDash").onclick = () => location.hash = "#/dash";
+  $("pLogout").onclick = logout;
+  $("avIn").onchange = async () => {
+    const f = $("avIn").files[0]; if (!f) return; const m = $("avMsg"); m.className = "msg"; m.textContent = T("wait");
+    try { const data = await readImage(f); const r = await api("/avatar", { method: "POST", body: { avatar: data } }); profile = r.me; document.querySelector(".avwrap").innerHTML = `<img id="avImg" class="avatar" src="${data}">`; m.className = "msg ok"; m.textContent = "ছবি সেভ হয়েছে।"; toast("ছবি সেভ হয়েছে"); }
+    catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); }
+  };
+  $("ppGo").onclick = async () => {
+    const m = $("ppMsg");
+    try { await api("/password", { method: "POST", body: { old: $("ppOld").value, new: $("ppNew").value } }); m.className = "msg ok"; m.textContent = "পাসওয়ার্ড বদলানো হয়েছে।"; $("ppOld").value = $("ppNew").value = ""; }
+    catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); }
+  };
+}
+
+/* ---------------- dashboard ---------------- */
+async function renderDash() {
+  if (!user) { openAuth("login"); return; }
   const [a, s] = await Promise.all([api("/me"), api("/stats")]); profile = a.me; if (!profile) return;
-  $("hi").textContent = `স্বাগতম, ${profile.name || "বন্ধু"}!`;
-  $("wBal").textContent = "৳ " + money(profile.balance); $("wEarn").textContent = money(profile.totalEarned); $("wViews").textContent = profile.totalViews || 0;
-  const un = profile.unclaimed || 0; $("progBar").style.width = (un / BATCH_VIEWS * 100) + "%"; $("progTxt").textContent = `${un} / ${BATCH_VIEWS} ভিউ`;
+  $("view").innerHTML = `<div class="sechead"><a class="back" href="#/" data-link="home">‹ ${esc(T("backHome"))}</a><h1 id="hi">${esc(T("welcome"))}, ${esc(profile.name || "বন্ধু")}!</h1></div>
+    <div class="two">
+      <div class="wallet"><small>${esc(T("balance"))}</small><b class="num" id="wBal">৳ ${money(profile.balance)}</b>
+        <div class="meta" style="color:#cfe9e8"><span>${esc(T("totalEarned"))}: <span class="num" id="wEarn">${money(profile.totalEarned)}</span> ৳</span><span>${esc(T("totalViews"))}: <span class="num" id="wViews">${profile.totalViews || 0}</span></span></div></div>
+      <div class="card pad"><b>${esc(T("nextEarn"))}</b><div class="prog" style="margin:10px 0"><i id="progBar"></i></div><small id="progTxt" class="num"></small></div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="card pad"><b>${esc(T("weekViews"))}</b><canvas id="chart" height="110"></canvas></div>
+    <div class="two" style="margin-top:16px">
+      <div class="card pad"><b>${esc(T("bkashNum"))}</b><label for="bk">১১ ডিজিটের পার্সোনাল নম্বর</label><input id="bk" inputmode="numeric" maxlength="11" placeholder="01XXXXXXXXX"><button class="btn" style="margin-top:10px" id="saveBk">${esc(T("save"))}</button><div class="msg" id="bkMsg"></div></div>
+      <div class="card pad"><b>${esc(T("withdraw"))}</b> <small>(ন্যূনতম ৳${MIN_WITHDRAW})</small><label for="wAmt">${esc(T("amt"))}</label><input id="wAmt" type="number" min="10" step="0.01"><button class="btn or" style="margin-top:10px" id="wdBtn">${esc(T("wdReq"))}</button><div class="msg" id="wdMsg"></div></div>
+    </div>
+    <h2>${esc(T("wdHist"))}</h2>
+    <div class="card tbl"><table><thead><tr><th>${esc(T("date"))}</th><th>${esc(T("amount"))}</th><th>${esc(T("bkashNum"))}</th><th>${esc(T("status"))}</th></tr></thead><tbody id="wdBody"></tbody></table></div>`;
+  const un = profile.unclaimed || 0; $("progBar").style.width = (un / BATCH_VIEWS * 100) + "%"; $("progTxt").textContent = `${un} / ${BATCH_VIEWS} ${esc(T("views"))}`;
   $("bk").value = profile.bkash || "";
   const map = {}; s.days.forEach(d => map[d.day] = d.v);
-  const sum = n => { let t = 0; for (let i = 0; i < n; i++) { const d = new Date(); d.setDate(d.getDate() - i); t += map[bdDay(d)] || 0; } return t; };
-  $("stats").innerHTML = [["আজকের", sum(1)], ["সাপ্তাহিক (৭ দিন)", sum(7)], ["মাসিক (৩০ দিন)", sum(30)]].map(([l, v]) => `<div class="card stat"><small>${l} ভিউ</small><b>${v}</b><small>আয় ≈ ৳ <span class="num">${(v * PER_VIEW).toFixed(2)}</span></small></div>`).join("");
+  const sum = n => { let tt = 0; for (let i = 0; i < n; i++) { const d = new Date(); d.setDate(d.getDate() - i); tt += map[bdDay(d)] || 0; } return tt; };
+  $("stats").innerHTML = [[T("todayV"), sum(1)], [T("weekV"), sum(7)], [T("monthV"), sum(30)]].map(([l, v]) => `<div class="card stat"><small>${l}</small><b>${v}</b><small>${esc(T("views"))} ≈ ৳ <span class="num">${(v * PER_VIEW).toFixed(2)}</span></small></div>`).join("");
   const labels = [], data = [];
   for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); labels.push(bdDay(d).slice(5)); data.push(map[bdDay(d)] || 0); }
   if (chart) chart.destroy();
-  chart = new Chart($("chart"), { type: "bar", data: { labels, datasets: [{ label: "ভিউ", data, backgroundColor: "#0E7C7B", borderRadius: 6 }] }, options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
-  loadWd();
-}
-$("saveBk").onclick = async () => {
-  const m = $("bkMsg");
-  try { const r = await api("/bkash", { method: "POST", body: { number: $("bk").value.trim() } }); profile = r.me; m.className = "msg ok"; m.textContent = "বিকাশ নম্বর সেভ হয়েছে।"; toast("বিকাশ নম্বর সেভ হয়েছে"); }
-  catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); }
-};
-$("wdBtn").onclick = async () => {
-  const m = $("wdMsg"); m.className = "msg err";
-  try { await api("/withdraw", { method: "POST", body: { amount: parseFloat($("wAmt").value) } }); m.className = "msg ok"; m.textContent = "রিকোয়েস্ট জমা হয়েছে।"; $("wAmt").value = ""; toast("উইথড্র রিকোয়েস্ট জমা হয়েছে"); loadDash(); }
-  catch (e) { m.textContent = msgOf(e.code); }
-};
-async function loadWd() {
+  chart = new Chart($("chart"), { type: "bar", data: { labels, datasets: [{ label: T("views"), data, backgroundColor: "#2563eb", borderRadius: 6 }] }, options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+  $("saveBk").onclick = async () => { const m = $("bkMsg"); try { const r = await api("/bkash", { method: "POST", body: { number: $("bk").value.trim() } }); profile = r.me; m.className = "msg ok"; m.textContent = "বিকাশ নম্বর সেভ হয়েছে।"; toast("বিকাশ নম্বর সেভ হয়েছে"); } catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); } };
+  $("wdBtn").onclick = async () => { const m = $("wdMsg"); m.className = "msg err"; try { await api("/withdraw", { method: "POST", body: { amount: parseFloat($("wAmt").value) } }); m.className = "msg ok"; m.textContent = "রিকোয়েস্ট জমা হয়েছে।"; $("wAmt").value = ""; toast("উইথড্র রিকোয়েস্ট জমা হয়েছে"); renderDash(); } catch (e) { m.textContent = msgOf(e.code); } };
   const rows = (await api("/withdrawals")).rows;
   $("wdBody").innerHTML = rows.length ? rows.map(r => `<tr><td>${esc((r.created_at || "").slice(0, 10))}</td><td>৳ ${money(r.amount)}</td><td>${esc(r.bkash)}</td><td><span class="st ${esc(r.status)}">${esc(r.status)}</span></td></tr>`).join("") : `<tr><td colspan="4">এখনো কোনো উইথড্র নেই।</td></tr>`;
 }
-loadPosts();
-init();
+
+/* ---------------- init ---------------- */
+async function init() {
+  try { setMe((await api("/me")).me); } catch { setMe(null); }
+  await Promise.all([loadPosts(), loadBanners()]);
+  homeRandom = [...posts].sort(() => Math.random() - 0.5);
+  applyTheme(); applyLang();
+  router();
+}
+applyTheme(); $("langLbl").textContent = lang === "en" ? "English" : "বাংলা";
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
