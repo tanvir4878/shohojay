@@ -20,7 +20,7 @@ document.querySelectorAll("[data-t]").forEach(b => b.onclick = () => {
 async function login() {
   const m = $("gm"); m.className = "msg"; m.textContent = "অপেক্ষা করুন...";
   try { await api("/admin/login", { method: "POST", body: { username: $("e").value.trim(), password: $("p").value } }); $("p").value = ""; m.textContent = ""; await loadAll(); }
-  catch (e) { m.className = "msg err"; m.textContent = e.code === "invalid" ? "আইডি বা পাসওয়ার্ড ভুল।" : "সার্ভার সেটিং অসম্পূর্ণ বা পেজ Cloudflare-এ ডেপ্লয় করা নেই (README ধাপ ৩-৪)।"; }
+  catch (e) { m.className = "msg err"; m.textContent = e.code === "invalid" ? "আইডি বা পাসওয়ার্ড ভুল।" : e.code === "no_db" ? "D1 ডাটাবেস বাইন্ডিং (DB) সেট করা নেই (wrangler.jsonc দেখুন)।" : e.code === "no_secret" ? "SESSION_SECRET সেক্রেট সেট করা নেই।" : e.code === "no_admin" ? "ADMIN_USER / ADMIN_PASS সেক্রেট সেট করা নেই — Cloudflare ড্যাশবোর্ড > Workers > shohojay > Settings > Variables and Secrets-এ যোগ করুন।" : "সার্ভার সেটিং অসম্পূর্ণ বা ওয়ার্কারটি চলছে না (README ধাপ ৩-৪ দেখুন)।"; }
 }
 $("go").onclick = login; $("p").onkeydown = e => { if (e.key === "Enter") login(); };
 $("out").onclick = async () => { await api("/admin/logout", { method: "POST" }); gate(true); };

@@ -50,3 +50,15 @@ public/            (index.html, admin.html, style.css, app.js, admin.js, seed.js
 
 ## Backup
 D1 > your database > Time Travel (restore recent states), or run `wrangler d1 export shohojay-db --remote --output=backup.sql`.
+
+## অ্যাডমিন লগইন না হলে (ট্রাবলশুট)
+লগইন করতে গিয়ে "সার্ভার সেটিং অসম্পূর্ণ / ডেপ্লয় করা নেই" দেখালে কারণটি সাধারণত এই তিনটি **Secret**-এর একটি সেট করা নেই:
+- `SESSION_SECRET`
+- `ADMIN_USER`
+- `ADMIN_PASS`
+
+এগুলো Cloudflare ড্যাশবোর্ড → **Workers & Pipelines → shohojay → Settings → Variables and Secrets**-এ যোগ করতে হবে (plaintext Variable হিসেবেও চলে, তবে Secret-ই ভালো)। `wrangler.jsonc`-এ এগুলো থাকে না — সেখানে শুধু `DB` (D1) ও `ASSETS` বাইন্ডিং আছে।
+
+যাচাই করুন: ব্রাউজারে `https://<your-domain>/api/ping` ওপেন করুন। রেস্পন্সে `db/session/adminUser/adminPass` এর ভ্যালু `true` কি না দেখুন। যেটা `false`, সেই সেক্রেটটি সেট করা হয়নি। ওয়ার্কার চলছেই না (Pages-এ শুধু স্ট্যাটিক আপলোড করা হয়েছে) এমন হলে `/api/ping` JSON দেবে না — তখন `wrangler deploy` দিয়ে ওয়ার্কার হিসেবে ডেপ্লয় করুন।
+সেক্রেট যোগ করার পর নতুন ডেপ্লয় ট্রিগার হয় (বা একবার `wrangler deploy` দিন)।
+
