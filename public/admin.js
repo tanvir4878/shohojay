@@ -2,7 +2,7 @@ import { SEED } from "./seed.js";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = p => ((p || 0) / 100).toFixed(2);
-let D = { users: [], posts: [], withdrawals: [], totalViews: 0 }, editId = null;
+let D = { users: [], posts: [], withdrawals: [], banners: [], totalViews: 0 }, editId = null, bannerEdit = null;
 
 async function api(path, o = {}) {
   const r = await fetch("/api" + path, { method: o.method || "GET", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: o.body ? JSON.stringify(o.body) : undefined });
@@ -28,6 +28,9 @@ $("out").onclick = async () => { await api("/admin/logout", { method: "POST" });
 function render() {
   const pend = D.withdrawals.filter(w => w.status === "Pending").reduce((s, w) => s + w.amount, 0);
   $("ov").innerHTML = [["মোট ইউজার", D.users.length], ["মোট কনটেন্ট (ডেটাবেস)", D.posts.length], ["সাইটের মোট ভিউ", D.totalViews], ["পেন্ডিং উইথড্র", "৳ " + money(pend)]].map(([l, v]) => `<div class="card stat"><small>${l}</small><b>${v}</b></div>`).join("");
+  $("bB").innerHTML = (D.banners || []).map(b => `<tr><td>${esc(b.title)}</td><td>${b.ord || 0}</td><td>${b.active ? "সক্রিয়" : "বন্ধ"}</td><td><button class="btn sm" data-be="${esc(b.id)}">এডিট</button> <button class="btn sm red" data-bd="${esc(b.id)}">ডিলিট</button></td></tr>`).join("") || `<tr><td colspan="4">কোনো ব্যানার নেই।</td></tr>`;
+  bind("be", id => { const b = (D.banners || []).find(x => x.id === id); bannerEdit = id; $("bT").value = b.title; $("bS").value = b.subtitle || ""; $("bI").value = b.image || ""; $("bC").value = b.cta_label || ""; $("bL").value = b.cta_target || ""; $("bActive").checked = !!b.active; $("bOrd").value = b.ord || 0; $("bTitle").textContent = "ব্যানার এডিট"; $("bCancel").classList.remove("hide"); scrollTo(0, 0); });
+  bind("bd", id => { if (confirm("এই ব্যানার ডিলিট করবেন?")) run(() => api("/admin/banner?id=" + encodeURIComponent(id), { method: "DELETE" })); });
   $("cB").innerHTML = D.posts.map(p => `<tr><td>${esc(p.title)}</td><td>${esc(p.category)}</td><td>${p.views}</td><td><button class="btn sm" data-e="${esc(p.id)}">এডিট</button> <button class="btn sm red" data-d="${esc(p.id)}">ডিলিট</button></td></tr>`).join("") || `<tr><td colspan="4">ডেটাবেসে কনটেন্ট নেই (নমুনা ১০টি সাইটে এমনিতেই দেখা যায়)।</td></tr>`;
   $("wB").innerHTML = D.withdrawals.map(w => `<tr><td>${esc((w.created_at || "").slice(0, 10))}</td><td>${esc(w.email)}</td><td>${esc(w.bkash)}</td><td>৳ ${money(w.amount)}</td><td><span class="st ${esc(w.status)}">${esc(w.status)}</span></td><td>${w.status === "Pending" ? `<button class="btn sm" data-a="${esc(w.id)}">Approve</button> <button class="btn sm red" data-r="${esc(w.id)}">Reject</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6">কোনো রিকোয়েস্ট নেই।</td></tr>`;
   $("uB").innerHTML = D.users.map(u => `<tr><td>${esc(u.name || "-")}</td><td>${esc(u.email)}</td><td>${esc(u.mobile || "-")}</td><td>${u.age || "-"}</td><td>${esc(u.bkash || "-")}</td><td>${u.total_views}</td><td>৳ ${money(u.balance)}</td><td>${u.banned ? "Banned" : "Active"}</td><td><button class="btn sm" data-b="${esc(u.id)}">ব্যালেন্স</button> <button class="btn sm" data-pw="${esc(u.id)}">পাসওয়ার্ড</button> <button class="btn sm ${u.banned ? "" : "red"}" data-x="${esc(u.id)}">${u.banned ? "Unban" : "Ban"}</button></td></tr>`).join("");
@@ -54,6 +57,14 @@ $("cSave").onclick = async () => {
   const body = { id: editId, title: $("cT").value.trim(), category: $("cC").value, image: $("cI").value.trim(), content: $("cD").value.trim() }, m = $("cM");
   if (!body.title || !body.content) { m.className = "msg err"; m.textContent = "শিরোনাম ও বিবরণ দিন।"; return; }
   try { await api("/admin/post", { method: "POST", body }); m.className = "msg ok"; m.textContent = "সেভ হয়েছে।"; resetForm(); await loadAll(); }
+  catch (e) { m.className = "msg err"; m.textContent = e.code === "bad_image" ? "ইমেজ URL http:// বা https:// দিয়ে শুরু হতে হবে।" : "সেভ করা যায়নি।"; }
+};
+function resetBanner() { bannerEdit = null; ["bT", "bS", "bI", "bC", "bL"].forEach(i => $(i).value = ""); $("bActive").checked = true; $("bOrd").value = 0; $("bTitle").textContent = "নতুন হিরো ব্যানার"; $("bCancel").classList.add("hide"); }
+$("bCancel").onclick = resetBanner;
+$("bSave").onclick = async () => {
+  const body = { id: bannerEdit, title: $("bT").value.trim(), subtitle: $("bS").value.trim(), image: $("bI").value.trim(), cta_label: $("bC").value.trim(), cta_target: $("bL").value.trim(), active: $("bActive").checked ? 1 : 0, ord: parseInt($("bOrd").value, 10) || 0 }, m = $("bM");
+  if (!body.title) { m.className = "msg err"; m.textContent = "শিরোনাম দিন।"; return; }
+  try { await api("/admin/banner", { method: "POST", body }); m.className = "msg ok"; m.textContent = "সেভ হয়েছে।"; resetBanner(); await loadAll(); }
   catch (e) { m.className = "msg err"; m.textContent = e.code === "bad_image" ? "ইমেজ URL http:// বা https:// দিয়ে শুরু হতে হবে।" : "সেভ করা যায়নি।"; }
 };
 $("seedBtn").onclick = async () => {
