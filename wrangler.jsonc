@@ -5,6 +5,6 @@
   "compatibility_date": "2025-06-01",
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "d1_databases": [
-    { "binding": "DB", "database_name": "shohojay-db", "database_id": "8bff01b4-894c-479b-a2e0-53b212cce4bf " }
+    { "binding": "DB", "database_name": "shohojay-db", "database_id": "8bff01b4-894c-479b-a2e0-53b212cce4bf" }
   ]
 }
