@@ -84,7 +84,7 @@ function router() {
 }
 function highlightNav() {
   const h = location.hash || "#/";
-  document.querySelectorAll("nav.drawer a[href]").forEach(a => a.classList.toggle("active", a.getAttribute("href") === h));
+  document.querySelectorAll("nav.nav a[href]").forEach(a => a.classList.toggle("active", a.getAttribute("href") === h));
 }
 
 /* ---------------- auth UI ---------------- */
