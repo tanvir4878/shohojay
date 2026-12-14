@@ -1,0 +1,225 @@
+// Shohojay: Cloudflare Worker. Serves the site (public/) and all /api/* routes. Everything is stored in D1 (binding "DB").
+// Money is stored in paisa (integers). Keep these numbers in sync with public/site-config.js.
+const RATE = 15, BATCH = 200, MIN_WD = 1000, READ_MS = 8000, MIN_AGE = 18;
+const te = new TextEncoder(), td = new TextDecoder();
+const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const ub64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+const json = (o, s = 200, h = {}) => new Response(JSON.stringify(o), { status: s, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...h } });
+class HttpErr extends Error { constructor(s, m) { super(m); this.s = s; } }
+const fail = (s, m) => { throw new HttpErr(s, m); };
+const today = () => new Date(Date.now() + 6 * 36e5).toISOString().slice(0, 10); // Bangladesh day (UTC+6)
+
+const hkey = (env, use) => crypto.subtle.importKey("raw", te.encode(env.SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, use);
+async function makeTok(env, obj) { const p = b64u(te.encode(JSON.stringify(obj))); return p + "." + b64u(await crypto.subtle.sign("HMAC", await hkey(env, ["sign"]), te.encode(p))); }
+async function readTok(env, t) {
+  if (!t || !t.includes(".")) return null; const [p, s] = t.split("."); let ok = false;
+  try { ok = await crypto.subtle.verify("HMAC", await hkey(env, ["verify"]), ub64(s), te.encode(p)); } catch { }
+  if (!ok) return null; try { return JSON.parse(td.decode(ub64(p))); } catch { return null; }
+}
+async function same(a, b) { const h = async s => new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode(s))); const x = await h(a), y = await h(b); let d = 0; for (let i = 0; i < 32; i++) d |= x[i] ^ y[i]; return d === 0; }
+
+// ----- passwords (PBKDF2), cookies, captcha, visitor sessions -----
+const PBK_ITER = 100000; // Cloudflare Workers allow at most 100,000 PBKDF2 iterations
+async function hashPw(pw, saltB64) {
+  const salt = saltB64 ? ub64(saltB64) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", te.encode(pw), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PBK_ITER }, key, 256);
+  return b64u(salt) + "." + b64u(bits);
+}
+const checkPw = async (pw, stored) => same(await hashPw(pw, stored.split(".")[0]), stored);
+const pwOk = p => p.length >= 8 && p.length <= 72 && /[A-Za-z]/.test(p) && /\d/.test(p);
+const mac = async (env, d) => b64u(await crypto.subtle.sign("HMAC", await hkey(env, ["sign"]), te.encode(d)));
+const setCookie = (n, v, age) => `${n}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
+const startSession = async (env, u) => setCookie("sid", await makeTok(env, { u: u.id, p: u.password_hash.slice(-10), e: Date.now() + 2592e6 }), 2592000);
+async function sessUser(req, env) {
+  const ck = (req.headers.get("Cookie") || "").match(/(?:^|; )sid=([^;]+)/), s = await readTok(env, ck && ck[1]);
+  if (!s || s.e < Date.now()) return null;
+  const u = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(s.u).first();
+  return u && u.password_hash.slice(-10) === s.p ? u : null; // changing the password logs out old sessions
+}
+async function newCaptcha(env) {
+  const ch = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", rb = n => crypto.getRandomValues(new Uint8Array(n)), rnd = () => rb(1)[0] / 255;
+  const code = [...rb(5)].map(x => ch[x % ch.length]).join("");
+  let svg = '<svg xmlns="http://www.w3.org/2000/svg" width="150" height="46" viewBox="0 0 150 46"><rect width="150" height="46" fill="#f1f5f9"/>';
+  for (let i = 0; i < 6; i++) svg += `<line x1="${rnd() * 150 | 0}" y1="${rnd() * 46 | 0}" x2="${rnd() * 150 | 0}" y2="${rnd() * 46 | 0}" stroke="hsl(${rnd() * 360 | 0},50%,60%)" stroke-width="1.5"/>`;
+  [...code].forEach((c, i) => { const x = 18 + i * 26; svg += `<text x="${x}" y="31" font-size="26" font-weight="bold" font-family="Arial,sans-serif" fill="hsl(${rnd() * 360 | 0},60%,30%)" transform="rotate(${(rnd() - .5) * 34 | 0} ${x} 25)">${c}</text>`; });
+  return { svg: svg + "</svg>", token: await makeTok(env, { i: crypto.randomUUID(), h: await mac(env, "cap:" + code), e: Date.now() + 3e5 }) };
+}
+function checkProfile(body) {
+  const name = String(body.name || "").trim().slice(0, 80), mobile = String(body.mobile || "").trim(), gender = String(body.gender || ""), bd = String(body.birthday || "");
+  if (name.length < 3) fail(400, "bad_name"); if (!/^01[3-9]\d{8}$/.test(mobile)) fail(400, "bad_mobile");
+  if (!["পুরুষ", "মহিলা", "অন্যান্য"].includes(gender)) fail(400, "bad_gender");
+  const b = new Date(bd); if (!/^\d{4}-\d{2}-\d{2}$/.test(bd) || isNaN(b) || b > new Date()) fail(400, "bad_birthday");
+  const t = new Date(); let age = t.getUTCFullYear() - b.getUTCFullYear(); if (t < Date.UTC(t.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate())) age--;
+  if (age > 100) fail(400, "bad_birthday"); if (age < MIN_AGE) fail(400, "underage");
+  return { name, mobile, gender, bd, age };
+}
+async function authApi(req, env, path, m, body) {
+  const db = env.DB;
+  if (path === "/captcha" && m === "GET") return json(await newCaptcha(env));
+  if (path === "/logout") return json({ ok: true }, 200, { "Set-Cookie": setCookie("sid", "", 0) });
+  if (path === "/login" && m === "POST") {
+    const email = String(body.email || "").trim().toLowerCase(), now = Date.now();
+    const fl = await db.prepare("SELECT n,ts FROM login_fails WHERE email=?").bind(email).first();
+    if (fl && fl.n >= 8 && now - fl.ts < 9e5) fail(429, "too_many");
+    const u = await db.prepare("SELECT * FROM users WHERE email=?").bind(email).first();
+    const ok = u ? await checkPw(String(body.password || ""), u.password_hash) : (await hashPw("x"), false);
+    if (!ok) {
+      await db.prepare("INSERT INTO login_fails(email,n,ts) VALUES(?1,1,?2) ON CONFLICT(email) DO UPDATE SET n=CASE WHEN ?2-ts>900000 THEN 1 ELSE n+1 END, ts=?2").bind(email, now).run();
+      await new Promise(r => setTimeout(r, 500)); fail(401, "bad_credentials");
+    }
+    await db.prepare("DELETE FROM login_fails WHERE email=?").bind(email).run();
+    return json({ me: pub(u) }, 200, { "Set-Cookie": await startSession(env, u) });
+  }
+  if (path === "/register" && m === "POST") {
+    const tk = await readTok(env, String(body.captchaToken || ""));
+    if (!tk || tk.e < Date.now()) fail(400, "bad_captcha");
+    await db.prepare("DELETE FROM captcha_used WHERE exp<?").bind(Date.now()).run();
+    const used = await db.prepare("INSERT OR IGNORE INTO captcha_used(id,exp) VALUES(?,?)").bind(tk.i, tk.e).run();
+    if (!used.meta.changes) fail(400, "bad_captcha"); // each captcha works for ONE attempt only
+    const ans = String(body.captcha || "").trim().toUpperCase();
+    if (!ans || tk.h !== await mac(env, "cap:" + ans)) fail(400, "bad_captcha");
+    const email = String(body.email || "").trim().toLowerCase(), pw = String(body.password || "");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) fail(400, "bad_email");
+    if (!pwOk(pw)) fail(400, "weak_password");
+    const p = checkProfile(body), id = crypto.randomUUID(), hash = await hashPw(pw);
+    try { await db.prepare("INSERT INTO users(id,email,password_hash,name,mobile,gender,birthday,age) VALUES(?,?,?,?,?,?,?,?)").bind(id, email, hash, p.name, p.mobile, p.gender, p.bd, p.age).run(); }
+    catch (e) { fail(409, (await db.prepare("SELECT 1 FROM users WHERE email=?").bind(email).first()) ? "email_used" : "mobile_used"); }
+    const u = await db.prepare("SELECT * FROM users WHERE id=?").bind(id).first();
+    return json({ me: pub(u) }, 200, { "Set-Cookie": await startSession(env, u) });
+  }
+  fail(404, "not_found");
+}
+const pub = u => ({ name: u.name, email: u.email, mobile: u.mobile, age: u.age, bkash: u.bkash, balance: u.balance, totalEarned: u.total_earned, totalViews: u.total_views, unclaimed: u.unclaimed_views, banned: !!u.banned });
+
+async function handle(request, env, path) {
+  const m = request.method;
+  try {
+    if (!env.DB || !env.SESSION_SECRET) fail(500, "not_configured");
+    const body = m === "GET" || m === "DELETE" ? {} : await request.json().catch(() => ({}));
+    if (path === "/posts" && m === "GET") {
+      const p = await env.DB.prepare("SELECT id,title,category,image,content FROM posts ORDER BY rowid DESC").all();
+      const v = await env.DB.prepare("SELECT post_id,views FROM post_views").all();
+      return json({ posts: p.results, views: Object.fromEntries(v.results.map(r => [r.post_id, r.views])) });
+    }
+    if (["/captcha", "/register", "/login", "/logout"].includes(path)) return await authApi(request, env, path, m, body);
+    if (path.startsWith("/admin")) return await adminApi(request, env, path, m, body, new URL(request.url));
+    return await userApi(request, env, path, m, body);
+  } catch (e) {
+    if (e instanceof HttpErr) return json({ error: e.message }, e.s);
+    console.error(e); return json({ error: "server_error" }, 500);
+  }
+}
+
+async function userApi(req, env, path, m, body) {
+  const db = env.DB, me = await sessUser(req, env);
+  if (path === "/me") return json({ me: me ? pub(me) : null });
+  if (!me) fail(401, "login_required");
+  const f = { uid: me.id, email: me.email }, getMe = () => db.prepare("SELECT * FROM users WHERE id=?").bind(me.id).first();
+  if (path === "/password" && m === "POST") {
+    if (!(await checkPw(String(body.old || ""), me.password_hash))) fail(400, "wrong_password");
+    const np = String(body.new || ""); if (!pwOk(np)) fail(400, "weak_password");
+    const h = await hashPw(np); await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(h, me.id).run();
+    return json({ ok: true }, 200, { "Set-Cookie": await startSession(env, { id: me.id, password_hash: h }) });
+  }
+  if (path === "/view/start" && m === "POST") {
+    if (me.banned) fail(403, "banned");
+    return json({ ticket: await makeTok(env, { u: f.uid, p: String(body.postId || ""), t: Date.now() }), seconds: READ_MS / 1000 });
+  }
+  if (path === "/view/claim" && m === "POST") {
+    const tk = await readTok(env, String(body.ticket || "")); if (!tk || tk.u !== f.uid) fail(400, "bad_ticket");
+    const el = Date.now() - tk.t; if (el < READ_MS - 300) fail(400, "too_fast"); if (el > 36e5) fail(400, "expired");
+    if (me.banned) fail(403, "banned");
+    if (!/^seed-([1-9]|10)$/.test(tk.p) && !(await db.prepare("SELECT 1 FROM posts WHERE id=?").bind(tk.p).first())) fail(404, "no_post");
+    const ins = await db.prepare("INSERT OR IGNORE INTO daily_views(uid,day,post_id) VALUES(?,?,?)").bind(f.uid, today(), tk.p).run();
+    if (!ins.meta.changes) return json({ counted: false, me: pub(me) });
+    await db.batch([
+      db.prepare("UPDATE users SET balance=balance+CASE WHEN unclaimed_views+1>=?1 THEN ?2 ELSE 0 END, total_earned=total_earned+CASE WHEN unclaimed_views+1>=?1 THEN ?2 ELSE 0 END, unclaimed_views=(unclaimed_views+1)%?1, total_views=total_views+1 WHERE id=?3").bind(BATCH, RATE, f.uid),
+      db.prepare("INSERT INTO post_views(post_id,views) VALUES(?,1) ON CONFLICT(post_id) DO UPDATE SET views=views+1").bind(tk.p)]);
+    return json({ counted: true, me: pub(await getMe()) });
+  }
+  if (path === "/bkash" && m === "POST") {
+    const n = String(body.number || "").trim(); if (!/^01\d{9}$/.test(n)) fail(400, "bad_bkash");
+    await db.prepare("UPDATE users SET bkash=? WHERE id=?").bind(n, f.uid).run(); return json({ me: pub(await getMe()) });
+  }
+  if (path === "/withdraw" && m === "POST") {
+    const amt = Math.round(Number(body.amount) * 100); if (!Number.isFinite(amt) || amt < MIN_WD) fail(400, "min_amount");
+    if (me.banned) fail(403, "banned"); if (!/^01\d{9}$/.test(me.bkash || "")) fail(400, "no_bkash");
+    const r = await db.batch([
+      db.prepare("UPDATE users SET balance=balance-?1 WHERE id=?2 AND balance>=?1 AND banned=0").bind(amt, f.uid),
+      db.prepare("INSERT INTO withdrawals(id,uid,email,amount,bkash) SELECT ?1,?2,?3,?4,?5 WHERE (SELECT changes())>0").bind(crypto.randomUUID(), f.uid, me.email, amt, me.bkash)]);
+    if (!r[0].meta.changes) fail(400, "low_balance");
+    if (!r[1].meta.changes) { await db.prepare("UPDATE users SET balance=balance+? WHERE id=?").bind(amt, f.uid).run(); fail(500, "server_error"); }
+    return json({ me: pub(await getMe()) });
+  }
+  if (path === "/stats") {
+    const from = new Date(Date.now() + 6 * 36e5 - 29 * 864e5).toISOString().slice(0, 10);
+    return json({ days: (await db.prepare("SELECT day, COUNT(*) AS v FROM daily_views WHERE uid=? AND day>=? GROUP BY day").bind(f.uid, from).all()).results });
+  }
+  if (path === "/withdrawals") return json({ rows: (await db.prepare("SELECT amount,bkash,status,created_at FROM withdrawals WHERE uid=? ORDER BY rowid DESC LIMIT 50").bind(f.uid).all()).results });
+  fail(404, "not_found");
+}
+
+async function adminApi(req, env, path, m, body, url) {
+  const db = env.DB, cookie = (n, v, age) => `${n}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
+  if (path === "/admin/login" && m === "POST") {
+    if (!env.ADMIN_USER || !env.ADMIN_PASS) fail(500, "not_configured");
+    const u = await same(String(body.username || ""), env.ADMIN_USER), p = await same(String(body.password || ""), env.ADMIN_PASS);
+    if (!(u && p)) { await new Promise(r => setTimeout(r, 800)); fail(401, "invalid"); }
+    return json({ ok: true }, 200, { "Set-Cookie": cookie("adm", await makeTok(env, { e: Date.now() + 432e5 }), 43200) });
+  }
+  if (path === "/admin/logout") return json({ ok: true }, 200, { "Set-Cookie": cookie("adm", "", 0) });
+  const ck = (req.headers.get("Cookie") || "").match(/(?:^|; )adm=([^;]+)/), s = await readTok(env, ck && ck[1]);
+  if (!s || s.e < Date.now()) fail(401, "admin_required");
+
+  if (path === "/admin/data") {
+    const q = async sql => (await db.prepare(sql).all()).results;
+    return json({
+      users: await q("SELECT id,email,name,mobile,age,bkash,balance,total_views,banned FROM users ORDER BY rowid DESC"),
+      posts: await q("SELECT p.id,p.title,p.category,p.image,p.content,COALESCE(v.views,0) AS views FROM posts p LEFT JOIN post_views v ON v.post_id=p.id ORDER BY p.rowid DESC"),
+      withdrawals: await q("SELECT id,email,bkash,amount,status,created_at FROM withdrawals ORDER BY rowid DESC LIMIT 300"),
+      totalViews: (await db.prepare("SELECT COALESCE(SUM(views),0) AS t FROM post_views").first()).t
+    });
+  }
+  if (path === "/admin/post" && m === "POST") {
+    const t = String(body.title || "").trim(), c = String(body.category || "").trim(), ct = String(body.content || "").trim(), im = String(body.image || "").trim();
+    if (!t || !c || !ct) fail(400, "missing"); if (im && !/^https?:\/\//.test(im)) fail(400, "bad_image");
+    if (body.id) await db.prepare("UPDATE posts SET title=?,category=?,image=?,content=? WHERE id=?").bind(t, c, im, ct, String(body.id)).run();
+    else await db.prepare("INSERT INTO posts(id,title,category,image,content) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(), t, c, im, ct).run();
+    return json({ ok: true });
+  }
+  if (path === "/admin/post" && m === "DELETE") { await db.prepare("DELETE FROM posts WHERE id=?").bind(url.searchParams.get("id") || "").run(); return json({ ok: true }); }
+  if (path === "/admin/seed" && m === "POST") {
+    let n = 0;
+    for (const p of (Array.isArray(body.posts) ? body.posts : []).slice(0, 20)) {
+      if (await db.prepare("SELECT 1 FROM posts WHERE title=?").bind(p.title).first()) continue;
+      await db.prepare("INSERT INTO posts(id,title,category,image,content) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(), String(p.title), String(p.category), "", String(p.content)).run(); n++;
+    }
+    return json({ added: n });
+  }
+  if (path === "/admin/withdraw" && m === "POST") {
+    const id = String(body.id || "");
+    if (body.action === "approve") await db.prepare("UPDATE withdrawals SET status='Approved' WHERE id=? AND status='Pending'").bind(id).run();
+    else if (body.action === "reject") {
+      const r = await db.prepare("UPDATE withdrawals SET status='Rejected' WHERE id=?1 AND status='Pending'").bind(id).run();
+      if (r.meta.changes) await db.prepare("UPDATE users SET balance=balance+(SELECT amount FROM withdrawals WHERE id=?1) WHERE id=(SELECT uid FROM withdrawals WHERE id=?1)").bind(id).run();
+    } else fail(400, "bad_action");
+    return json({ ok: true });
+  }
+  if (path === "/admin/user" && m === "POST") {
+    const id = String(body.id || "");
+    if (body.balance !== undefined) { const b = Math.round(Number(body.balance) * 100); if (!Number.isFinite(b) || b < 0) fail(400, "bad_amount"); await db.prepare("UPDATE users SET balance=? WHERE id=?").bind(b, id).run(); }
+    if (body.password !== undefined) { const np = String(body.password); if (!pwOk(np)) fail(400, "weak_password"); await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(await hashPw(np), id).run(); }
+    if (body.banned !== undefined) await db.prepare("UPDATE users SET banned=? WHERE id=?").bind(body.banned ? 1 : 0, id).run();
+    return json({ ok: true });
+  }
+  fail(404, "not_found");
+}
+
+export default {
+  async fetch(request, env) {
+    const u = new URL(request.url);
+    if (u.pathname === "/api" || u.pathname.startsWith("/api/")) return handle(request, env, u.pathname.slice(4) || "/");
+    return env.ASSETS.fetch(request);
+  }
+};
