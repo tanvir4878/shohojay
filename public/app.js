@@ -36,11 +36,12 @@ function applyLang() {
   document.documentElement.setAttribute("lang", lang === "en" ? "en" : "bn");
   document.querySelectorAll("[data-i18n]").forEach(el => { if (!el.dataset.dyn) el.textContent = T(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = T(el.dataset.i18nPh); });
-  $("langLbl").textContent = lang === "en" ? "English" : "বাংলা";
+  updateLangSwitch();
   refreshUI();
 }
+function updateLangSwitch() { document.querySelectorAll("#langSwitch .ls").forEach(b => b.classList.toggle("on", b.dataset.lang === lang)); }
 $("themeBtn").onclick = () => { theme = theme === "dark" ? "light" : "dark"; localStorage.setItem("sh_theme", theme); applyTheme(); };
-$("langBtn").onclick = () => { lang = lang === "en" ? "bn" : "en"; localStorage.setItem("sh_lang", lang); applyLang(); };
+document.querySelectorAll("#langSwitch .ls").forEach(b => b.onclick = () => { lang = b.dataset.lang; localStorage.setItem("sh_lang", lang); applyLang(); });
 
 /* ---------------- drawer (mobile, slides from right) ---------------- */
 const openNav = () => { $("nav").classList.add("open"); $("drawerBg").classList.add("show"); $("burger").setAttribute("aria-expanded", "true"); };
@@ -78,7 +79,12 @@ function router() {
   else if (sec === "dash") renderDash();
   else if (sec === "profile") renderProfile();
   else renderHome();
+  highlightNav();
   window.scrollTo(0, 0);
+}
+function highlightNav() {
+  const h = location.hash || "#/";
+  document.querySelectorAll("nav.drawer a[href]").forEach(a => a.classList.toggle("active", a.getAttribute("href") === h));
 }
 
 /* ---------------- auth UI ---------------- */
@@ -399,5 +405,5 @@ async function init() {
   applyTheme(); applyLang();
   router();
 }
-applyTheme(); $("langLbl").textContent = lang === "en" ? "English" : "বাংলা";
+applyTheme();
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
