@@ -188,7 +188,7 @@ async function adminApi(req, env, path, m, body, url) {
   const db = env.DB, cookie = (n, v, age) => `${n}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
   if (path === "/admin/login" && m === "POST") {
     if (!env.ADMIN_USER || !env.ADMIN_PASS) fail(500, "no_admin");
-    const u = await same(String(body.username || ""), env.ADMIN_USER), p = await same(String(body.password || ""), env.ADMIN_PASS);
+    const u = await same(String(body.username || "").trim(), String(env.ADMIN_USER || "").trim()), p = await same(String(body.password || "").trim(), String(env.ADMIN_PASS || "").trim());
     if (!(u && p)) { await new Promise(r => setTimeout(r, 800)); fail(401, "invalid"); }
     return json({ ok: true }, 200, { "Set-Cookie": cookie("adm", await makeTok(env, { e: Date.now() + 432e5 }), 43200) });
   }
