@@ -95,7 +95,10 @@ const pub = u => ({ name: u.name, email: u.email, mobile: u.mobile, age: u.age, 
 async function handle(request, env, path) {
   const m = request.method;
   try {
-    if (!env.DB || !env.SESSION_SECRET) fail(500, "not_configured");
+    // diagnostics: tells you exactly which binding/secret is missing (no values leaked)
+    if (path === "/ping" && m === "GET") return json({ ok: true, db: !!env.DB, assets: !!env.ASSETS, session: !!env.SESSION_SECRET, adminUser: !!env.ADMIN_USER, adminPass: !!env.ADMIN_PASS });
+    if (!env.DB) fail(500, "no_db");
+    if (!env.SESSION_SECRET) fail(500, "no_secret");
     const body = m === "GET" || m === "DELETE" ? {} : await request.json().catch(() => ({}));
     if (path === "/posts" && m === "GET") {
       const p = await env.DB.prepare("SELECT id,title,category,image,content,created_at FROM posts ORDER BY rowid DESC").all();
@@ -184,7 +187,7 @@ async function userApi(req, env, path, m, body) {
 async function adminApi(req, env, path, m, body, url) {
   const db = env.DB, cookie = (n, v, age) => `${n}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
   if (path === "/admin/login" && m === "POST") {
-    if (!env.ADMIN_USER || !env.ADMIN_PASS) fail(500, "not_configured");
+    if (!env.ADMIN_USER || !env.ADMIN_PASS) fail(500, "no_admin");
     const u = await same(String(body.username || ""), env.ADMIN_USER), p = await same(String(body.password || ""), env.ADMIN_PASS);
     if (!(u && p)) { await new Promise(r => setTimeout(r, 800)); fail(401, "invalid"); }
     return json({ ok: true }, 200, { "Set-Cookie": cookie("adm", await makeTok(env, { e: Date.now() + 432e5 }), 43200) });
