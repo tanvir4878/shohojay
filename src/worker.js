@@ -9,6 +9,34 @@ class HttpErr extends Error { constructor(s, m) { super(m); this.s = s; } }
 const fail = (s, m) => { throw new HttpErr(s, m); };
 const today = () => new Date(Date.now() + 6 * 36e5).toISOString().slice(0, 10); // Bangladesh day (UTC+6)
 
+// Idempotent schema bootstrap: guarantees every D1 instance (fresh, restored or local)
+// has the tables the app needs, so visitor stats (views/cash/reward) are always stored
+// and never silently reset because of missing tables. Runs at most once per cold start.
+let schemaReady = null;
+async function ensureSchema(db) {
+  if (schemaReady) return schemaReady;
+  schemaReady = (async () => {
+    const stmts = [
+      `CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT, mobile TEXT, gender TEXT, birthday TEXT, age INTEGER, bkash TEXT DEFAULT '', balance INTEGER DEFAULT 0, total_earned INTEGER DEFAULT 0, total_views INTEGER DEFAULT 0, unclaimed_views INTEGER DEFAULT 0, banned INTEGER DEFAULT 0, avatar TEXT DEFAULT '', created_at TEXT DEFAULT (datetime('now')))`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_mobile ON users(mobile)`,
+      `CREATE TABLE IF NOT EXISTS posts (id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, image TEXT DEFAULT '', content TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))`,
+      `CREATE TABLE IF NOT EXISTS post_views (post_id TEXT PRIMARY KEY, views INTEGER DEFAULT 0)`,
+      `CREATE TABLE IF NOT EXISTS page_views (post_id TEXT PRIMARY KEY, views INTEGER DEFAULT 0)`,
+      `CREATE TABLE IF NOT EXISTS daily_views (uid TEXT, day TEXT, post_id TEXT, PRIMARY KEY (uid, day, post_id))`,
+      `CREATE TABLE IF NOT EXISTS hero_banners (id TEXT PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT DEFAULT '', image TEXT DEFAULT '', cta_label TEXT DEFAULT '', cta_target TEXT DEFAULT '', active INTEGER DEFAULT 1, ord INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))`,
+      `CREATE TABLE IF NOT EXISTS withdrawals (id TEXT PRIMARY KEY, uid TEXT, email TEXT, amount INTEGER, bkash TEXT, status TEXT DEFAULT 'Pending', created_at TEXT DEFAULT (datetime('now')))`,
+      `CREATE INDEX IF NOT EXISTS idx_wd_uid ON withdrawals(uid)`,
+      `CREATE TABLE IF NOT EXISTS captcha_used (id TEXT PRIMARY KEY, exp INTEGER)`,
+      `CREATE TABLE IF NOT EXISTS login_fails (email TEXT PRIMARY KEY, n INTEGER, ts INTEGER)`
+    ];
+    for (const s of stmts) await db.prepare(s).run();
+    // avatar column may be absent on schemas created before it was added
+    try { await db.prepare(`ALTER TABLE users ADD COLUMN avatar TEXT DEFAULT ''`).run(); } catch (_) { }
+  })();
+  try { await schemaReady; } catch (e) { schemaReady = null; throw e; }
+  return schemaReady;
+}
+
 const hkey = (env, use) => crypto.subtle.importKey("raw", te.encode(env.SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, use);
 async function makeTok(env, obj) { const p = b64u(te.encode(JSON.stringify(obj))); return p + "." + b64u(await crypto.subtle.sign("HMAC", await hkey(env, ["sign"]), te.encode(p))); }
 async function readTok(env, t) {
@@ -98,6 +126,7 @@ async function handle(request, env, path) {
     // diagnostics: tells you exactly which binding/secret is missing (no values leaked)
     if (path === "/ping" && m === "GET") return json({ ok: true, db: !!env.DB, assets: !!env.ASSETS, session: !!env.SESSION_SECRET, adminUser: !!env.ADMIN_USER, adminPass: !!env.ADMIN_PASS });
     if (!env.DB) fail(500, "no_db");
+    await ensureSchema(env.DB);
     if (!env.SESSION_SECRET) fail(500, "no_secret");
     const body = m === "GET" || m === "DELETE" ? {} : await request.json().catch(() => ({}));
     if (path === "/posts" && m === "GET") {
@@ -216,7 +245,7 @@ async function adminApi(req, env, path, m, body, url) {
   if (path === "/admin/post" && m === "DELETE") { await db.prepare("DELETE FROM posts WHERE id=?").bind(url.searchParams.get("id") || "").run(); return json({ ok: true }); }
   if (path === "/admin/banner" && m === "POST") {
     const t = String(body.title || "").trim(), sub = String(body.subtitle || "").trim(), im = String(body.image || "").trim(), cta = String(body.cta_label || "").trim(), tgt = String(body.cta_target || "").trim();
-    if (!t) fail(400, "missing"); if (im && !/^https?:\/\//.test(im)) fail(400, "bad_image");
+    if (!t) fail(400, "missing"); if (im && !/^https?:\/\//.test(im) && !/^data:image\//.test(im)) fail(400, "bad_image");
     const ord = parseInt(body.ord, 10) || 0, active = body.active ? 1 : 0;
     if (body.id) await db.prepare("UPDATE hero_banners SET title=?,subtitle=?,image=?,cta_label=?,cta_target=?,active=?,ord=? WHERE id=?").bind(t, sub, im, cta, tgt, active, ord, String(body.id)).run();
     else await db.prepare("INSERT INTO hero_banners(id,title,subtitle,image,cta_label,cta_target,active,ord) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), t, sub, im, cta, tgt, active, ord).run();

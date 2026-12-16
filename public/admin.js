@@ -59,13 +59,33 @@ $("cSave").onclick = async () => {
   try { await api("/admin/post", { method: "POST", body }); m.className = "msg ok"; m.textContent = "সেভ হয়েছে।"; resetForm(); await loadAll(); }
   catch (e) { m.className = "msg err"; m.textContent = e.code === "bad_image" ? "ইমেজ URL http:// বা https:// দিয়ে শুরু হতে হবে।" : "সেভ করা যায়নি।"; }
 };
-function resetBanner() { bannerEdit = null; ["bT", "bS", "bI", "bC", "bL"].forEach(i => $(i).value = ""); $("bActive").checked = true; $("bOrd").value = 0; $("bTitle").textContent = "নতুন হিরো ব্যানার"; $("bCancel").classList.add("hide"); }
+async function readBannerImage(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => { const img = new Image(); img.onload = () => {
+      const max = 1600; let w = img.width, h = img.height;
+      if (w > max || h > max) { const r = Math.min(max / w, max / h); w = Math.round(w * r); h = Math.round(h * r); }
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      c.getContext("2d").drawImage(img, 0, 0, w, h);
+      res(c.toDataURL("image/jpeg", 0.85));
+    }; img.onerror = rej; img.src = fr.result; };
+    fr.onerror = rej; fr.readAsDataURL(file);
+  });
+}
+function resetBanner() { bannerEdit = null; ["bT", "bS", "bI", "bC", "bL"].forEach(i => $(i).value = ""); $("bFile").value = ""; $("bActive").checked = true; $("bOrd").value = 0; $("bTitle").textContent = "নতুন হিরো ব্যানার"; $("bCancel").classList.add("hide"); }
 $("bCancel").onclick = resetBanner;
 $("bSave").onclick = async () => {
-  const body = { id: bannerEdit, title: $("bT").value.trim(), subtitle: $("bS").value.trim(), image: $("bI").value.trim(), cta_label: $("bC").value.trim(), cta_target: $("bL").value.trim(), active: $("bActive").checked ? 1 : 0, ord: parseInt($("bOrd").value, 10) || 0 }, m = $("bM");
-  if (!body.title) { m.className = "msg err"; m.textContent = "শিরোনাম দিন।"; return; }
+  const m = $("bM");
+  if (!$("bT").value.trim()) { m.className = "msg err"; m.textContent = "শিরোনাম দিন।"; return; }
+  let image = $("bI").value.trim();
+  const file = $("bFile").files[0];
+  if (file) {
+    if (file.size > 2500000) { m.className = "msg err"; m.textContent = "ছবি খুব বড় (সর্বোচ্চ ~২.৫ এমবি)।"; return; }
+    try { image = await readBannerImage(file); } catch (e) { m.className = "msg err"; m.textContent = "ছবি পড়া যায়নি।"; return; }
+  }
+  const body = { id: bannerEdit, title: $("bT").value.trim(), subtitle: $("bS").value.trim(), image, cta_label: $("bC").value.trim(), cta_target: $("bL").value.trim(), active: $("bActive").checked ? 1 : 0, ord: parseInt($("bOrd").value, 10) || 0 };
   try { await api("/admin/banner", { method: "POST", body }); m.className = "msg ok"; m.textContent = "সেভ হয়েছে।"; resetBanner(); await loadAll(); }
-  catch (e) { m.className = "msg err"; m.textContent = e.code === "bad_image" ? "ইমেজ URL http:// বা https:// দিয়ে শুরু হতে হবে।" : "সেভ করা যায়নি।"; }
+  catch (e) { m.className = "msg err"; m.textContent = e.code === "bad_image" ? "ইমেজ URL http:// বা https:// দিয়ে শুরু হতে হবে, অথবা ছবি আপলোড করুন।" : "সেভ করা যায়নি।"; }
 };
 $("seedBtn").onclick = async () => {
   const m = $("cM");
