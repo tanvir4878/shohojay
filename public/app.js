@@ -96,7 +96,7 @@ function setMe(me) { profile = me; user = me ? { email: me.email } : null; refre
 function refreshUI() {
   $("loginBtn").classList.toggle("hide", !!user); $("profileBtn").classList.toggle("hide", !user); $("navDash").classList.toggle("hide", !user);
   if (user && profile) {
-    $("profileBtn").textContent = (profile.name || user.email).split(" ")[0]; $("profileBtn").dataset.dyn = "1";
+    $("profileBtn").innerHTML = '<svg class="uic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg><span class="pn">' + ((profile.name || user.email).split(" ")[0]) + '</span>'; $("profileBtn").dataset.dyn = "1";
     $("profileBtn").onclick = () => { closeNav(); location.hash = "#/profile"; };
   } else if (!user) { $("profileBtn").dataset.dyn = ""; }
   if (!user && (location.hash === "#/dash" || location.hash === "#/profile")) location.hash = "#/";
