@@ -44,10 +44,12 @@ $("themeBtn").onclick = () => { theme = theme === "dark" ? "light" : "dark"; loc
 document.querySelectorAll("#langSwitch .ls").forEach(b => b.onclick = () => { lang = b.dataset.lang; localStorage.setItem("sh_lang", lang); applyLang(); });
 
 /* ---------------- drawer (mobile, slides from right) ---------------- */
-const openNav = () => { $("nav").classList.add("open"); $("drawerBg").classList.add("show"); $("burger").setAttribute("aria-expanded", "true"); };
-const closeNav = () => { $("nav").classList.remove("open"); $("drawerBg").classList.remove("show"); $("burger").setAttribute("aria-expanded", "false"); };
+const openNav = () => { $("nav").classList.add("open"); $("drawerBg").classList.add("show"); $("burger").setAttribute("aria-expanded", "true"); document.body.classList.add("nav-open"); };
+const closeNav = () => { $("nav").classList.remove("open"); $("drawerBg").classList.remove("show"); $("burger").setAttribute("aria-expanded", "false"); document.body.classList.remove("nav-open"); };
 $("burger").onclick = () => { $("nav").classList.contains("open") ? closeNav() : openNav(); };
 $("drawerBg").onclick = closeNav;
+$("navClose").onclick = closeNav;
+document.querySelectorAll("nav.nav a[href]").forEach(a => a.onclick = closeNav);
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeNav(); });
 
 /* ---------------- modals ---------------- */
