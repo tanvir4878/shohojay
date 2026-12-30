@@ -40,6 +40,7 @@ function applyLang() {
   document.documentElement.setAttribute("lang", lang === "en" ? "en" : "bn");
   document.querySelectorAll("[data-i18n]").forEach(el => { if (!el.dataset.dyn) el.textContent = T(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = T(el.dataset.i18nPh); });
+  document.querySelectorAll("[data-i18n-aria]").forEach(el => { el.setAttribute("aria-label", T(el.dataset.i18nAria)); });
   updateLangSwitch();
   refreshUI();
   if (booted) router(); // re-render the current page so dynamic text/digits switch language too
@@ -49,14 +50,44 @@ $("themeBtn").onclick = () => { theme = theme === "dark" ? "light" : "dark"; loc
 document.querySelectorAll(".langswitch .ls").forEach(b => b.onclick = () => { lang = b.dataset.lang; localStorage.setItem("sh_lang", lang); applyLang(); });
 
 /* ---------------- drawer (mobile, slides from right) ---------------- */
-const openNav = () => { $("nav").classList.add("open"); $("drawerBg").classList.add("show"); $("burger").setAttribute("aria-expanded", "true"); document.body.classList.add("nav-open"); };
-const closeNav = () => { $("nav").classList.remove("open"); $("drawerBg").classList.remove("show"); $("burger").setAttribute("aria-expanded", "false"); document.body.classList.remove("nav-open"); };
-$("burger").onclick = () => { $("nav").classList.contains("open") ? closeNav() : openNav(); };
-$("drawerBg").onclick = closeNav;
-$("navClose").onclick = closeNav;
-document.querySelectorAll("nav.nav > a[href]").forEach(a => a.onclick = closeNav);
-$("bbMenu") && ($("bbMenu").onclick = openNav);
-document.addEventListener("keydown", e => { if (e.key === "Escape") closeNav(); });
+const navEl = $("nav"), burgerEl = $("burger"), bbMenuEl = $("bbMenu"), scrimEl = $("drawerBg");
+const navOpen = () => navEl.classList.contains("open");
+const MQ_MOBILE = window.matchMedia("(max-width:860px)");
+function setMenuTab(on) {
+  if (!bbMenuEl) return;
+  bbMenuEl.classList.toggle("on", on);
+  bbMenuEl.setAttribute("aria-expanded", on ? "true" : "false");
+}
+function openNav() {
+  if (!MQ_MOBILE.matches) return;                 // desktop keeps the inline nav
+  navEl.classList.add("open");
+  scrimEl.classList.add("show");
+  burgerEl.setAttribute("aria-expanded", "true");
+  document.documentElement.classList.add("nav-open");
+  document.body.classList.add("nav-open");
+  setMenuTab(true);
+  if ($("navClose")) $("navClose").focus({ preventScroll: true });
+}
+function closeNav(restoreFocus) {
+  const wasOpen = navOpen();
+  navEl.classList.remove("open");
+  scrimEl.classList.remove("show");
+  burgerEl.setAttribute("aria-expanded", "false");
+  document.documentElement.classList.remove("nav-open");
+  document.body.classList.remove("nav-open");
+  setMenuTab(false);
+  if (wasOpen && restoreFocus && MQ_MOBILE.matches) burgerEl.focus({ preventScroll: true });
+}
+burgerEl.onclick = () => (navOpen() ? closeNav(true) : openNav());
+scrimEl.onclick = () => closeNav(true);
+$("navClose").onclick = () => closeNav(true);
+document.querySelectorAll("nav.nav > a[href]").forEach(a => a.onclick = () => closeNav());
+bbMenuEl && (bbMenuEl.onclick = () => (navOpen() ? closeNav(true) : openNav()));
+document.addEventListener("keydown", e => { if (e.key === "Escape" && navOpen()) closeNav(true); });
+// leaving mobile width while the drawer is open used to leave the page scroll locked
+const onBreakpoint = () => { if (!MQ_MOBILE.matches) closeNav(); };
+MQ_MOBILE.addEventListener ? MQ_MOBILE.addEventListener("change", onBreakpoint) : MQ_MOBILE.addListener(onBreakpoint);
+window.addEventListener("orientationchange", () => setTimeout(() => { if (!MQ_MOBILE.matches) closeNav(); }, 120));
 
 /* ---------------- modals ---------------- */
 const show = id => $(id).classList.add("show"), hide = id => $(id).classList.remove("show");
@@ -65,6 +96,11 @@ document.querySelectorAll(".modal").forEach(m => m.addEventListener("mousedown",
 
 /* ---------------- links & router ---------------- */
 document.addEventListener("click", e => {
+  const wallet = e.target.closest('#bottomBar [data-bb="dash"]');
+  if (wallet && !user) { e.preventDefault(); openAuth("login"); return; }   // wallet needs an account
+  // re-tapping the bottom-bar tab you are already on should scroll back to the top
+  const bb = e.target.closest("#bottomBar a[data-link]");
+  if (bb && bb.getAttribute("href") === (location.hash || "#/")) { e.preventDefault(); closeNav(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
   const a = e.target.closest("[data-link]");
   if (a) { closeNav(); }
 });
@@ -134,7 +170,7 @@ async function newCaptcha() {
 }
 $("capNew").onclick = newCaptcha;
 function calcAge(s) { if (!s) return null; const b = new Date(s), tt = new Date(); if (isNaN(b) || b > tt) return null; let a = tt.getFullYear() - b.getFullYear(); if (tt < new Date(tt.getFullYear(), b.getMonth(), b.getDate())) a--; return a; }
-$("rDob").onchange = () => { const a = calcAge($("rDob").value); $("rAge").value = a === null ? "" : a + " বছর"; };
+$("rDob").onchange = () => { const a = calcAge($("rDob").value); $("rAge").value = a === null ? "" : a + (lang === "en" ? " years" : " বছর"); };
 $("loginBtn").onclick = () => openAuth("login");
 $("loginGo").onclick = async () => {
   const m = $("loginMsg"); m.className = "msg"; m.textContent = "অপেক্ষা করুন...";
