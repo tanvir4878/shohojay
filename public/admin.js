@@ -28,13 +28,13 @@ $("out").onclick = async () => { await api("/admin/logout", { method: "POST" });
 function render() {
   const pend = D.withdrawals.filter(w => w.status === "Pending").reduce((s, w) => s + w.amount, 0);
   $("ov").innerHTML = [["মোট ইউজার", D.users.length], ["মোট কনটেন্ট (ডেটাবেস)", D.posts.length], ["সাইটের মোট ভিউ", D.totalViews], ["পেন্ডিং উইথড্র", "৳ " + money(pend)]].map(([l, v]) => `<div class="card stat"><small>${l}</small><b>${v}</b></div>`).join("");
-  $("bB").innerHTML = (D.banners || []).map(b => `<tr><td>${esc(b.title)}</td><td>${b.ord || 0}</td><td>${b.active ? "সক্রিয়" : "বন্ধ"}</td><td><button class="btn sm" data-be="${esc(b.id)}">এডিট</button> <button class="btn sm red" data-bd="${esc(b.id)}">ডিলিট</button></td></tr>`).join("") || `<tr><td colspan="4">কোনো ব্যানার নেই।</td></tr>`;
-  bind("be", id => { const b = (D.banners || []).find(x => x.id === id); bannerEdit = id; $("bT").value = b.title; $("bS").value = b.subtitle || ""; $("bI").value = b.image || ""; $("bC").value = b.cta_label || ""; $("bL").value = b.cta_target || ""; $("bActive").checked = !!b.active; $("bOrd").value = b.ord || 0; $("bTitle").textContent = "ব্যানার এডিট"; $("bCancel").classList.remove("hide"); scrollTo(0, 0); });
+  $("bB").innerHTML = (D.banners || []).map(b => `<tr><td>${esc(b.title)}</td><td><div class="bthumbs">${b.image ? `<span class="bth"><img src="${esc(b.image)}" alt="ডেস্কটপ"><small>ডেস্কটপ</small></span>` : ""}${b.mobile_image ? `<span class="bth"><img src="${esc(b.mobile_image)}" alt="মোবাইল"><small>মোবাইল</small></span>` : ""}${!b.image && !b.mobile_image ? "—" : ""}</div></td><td>${b.ord || 0}</td><td>${b.active ? "সক্রিয়" : "বন্ধ"}</td><td><button class="btn sm" data-be="${esc(b.id)}">এডিট</button> <button class="btn sm red" data-bd="${esc(b.id)}">ডিলিট</button></td></tr>`).join("") || `<tr><td colspan="5">কোনো ব্যানার নেই।</td></tr>`;
+  bind("be", id => { const b = (D.banners || []).find(x => x.id === id); bannerEdit = id; $("bT").value = b.title; $("bS").value = b.subtitle || ""; bP.set(b.image || ""); bM.set(b.mobile_image || ""); $("bC").value = b.cta_label || ""; $("bL").value = b.cta_target || ""; $("bActive").checked = !!b.active; $("bOrd").value = b.ord || 0; $("bTitle").textContent = "ব্যানার এডিট"; $("bCancel").classList.remove("hide"); scrollTo(0, 0); });
   bind("bd", id => { if (confirm("এই ব্যানার ডিলিট করবেন?")) run(() => api("/admin/banner?id=" + encodeURIComponent(id), { method: "DELETE" })); });
   $("cB").innerHTML = D.posts.map(p => `<tr><td>${esc(p.title)}</td><td>${esc(p.category)}</td><td>${p.views}</td><td><button class="btn sm" data-e="${esc(p.id)}">এডিট</button> <button class="btn sm red" data-d="${esc(p.id)}">ডিলিট</button></td></tr>`).join("") || `<tr><td colspan="4">ডেটাবেসে কনটেন্ট নেই (নমুনা ১০টি সাইটে এমনিতেই দেখা যায়)।</td></tr>`;
   $("wB").innerHTML = D.withdrawals.map(w => `<tr><td>${esc((w.created_at || "").slice(0, 10))}</td><td>${esc(w.email)}</td><td>${esc(w.bkash)}</td><td>৳ ${money(w.amount)}</td><td><span class="st ${esc(w.status)}">${esc(w.status)}</span></td><td>${w.status === "Pending" ? `<button class="btn sm" data-a="${esc(w.id)}">Approve</button> <button class="btn sm red" data-r="${esc(w.id)}">Reject</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6">কোনো রিকোয়েস্ট নেই।</td></tr>`;
   $("uB").innerHTML = D.users.map(u => `<tr><td>${esc(u.name || "-")}</td><td>${esc(u.email)}</td><td>${esc(u.mobile || "-")}</td><td>${u.age || "-"}</td><td>${esc(u.bkash || "-")}</td><td>${u.total_views}</td><td>৳ ${money(u.balance)}</td><td>${u.banned ? "Banned" : "Active"}</td><td><button class="btn sm" data-b="${esc(u.id)}">ব্যালেন্স</button> <button class="btn sm" data-pw="${esc(u.id)}">পাসওয়ার্ড</button> <button class="btn sm ${u.banned ? "" : "red"}" data-x="${esc(u.id)}">${u.banned ? "Unban" : "Ban"}</button></td></tr>`).join("");
-  bind("e", id => { const p = D.posts.find(x => x.id === id); editId = id; $("cT").value = p.title; $("cC").value = p.category; $("cI").value = p.image || ""; $("cD").value = p.content; $("fTitle").textContent = "কনটেন্ট এডিট"; $("cCancel").classList.remove("hide"); scrollTo(0, 0); });
+  bind("e", id => { const p = D.posts.find(x => x.id === id); editId = id; $("cT").value = p.title; $("cC").value = p.category; cP.set(p.image || ""); $("cD").value = p.content; $("fTitle").textContent = "কনটেন্ট এডিট"; $("cCancel").classList.remove("hide"); scrollTo(0, 0); });
   bind("d", id => { if (confirm("এই কনটেন্ট ডিলিট করবেন?")) run(() => api("/admin/post?id=" + encodeURIComponent(id), { method: "DELETE" })); });
   bind("a", id => run(() => api("/admin/withdraw", { method: "POST", body: { id, action: "approve" } })));
   bind("r", id => { if (confirm("রিজেক্ট করলে টাকা ইউজারের ওয়ালেটে ফেরত যাবে। নিশ্চিত?")) run(() => api("/admin/withdraw", { method: "POST", body: { id, action: "reject" } })); });
@@ -51,41 +51,68 @@ function render() {
 }
 function bind(k, fn) { document.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = () => fn(b.dataset[k])); }
 
-function resetForm() { editId = null; ["cT", "cI", "cD"].forEach(i => $(i).value = ""); $("fTitle").textContent = "নতুন কনটেন্ট"; $("cCancel").classList.add("hide"); }
+function resetForm() { editId = null; ["cT", "cD"].forEach(i => $(i).value = ""); cP.clear(); $("fTitle").textContent = "নতুন কনটেন্ট"; $("cCancel").classList.add("hide"); }
 $("cCancel").onclick = resetForm;
+/* ----- image pickers: crop client-side, upload to /admin/upload, keep the returned URL ----- */
+const cropTo = (file, tw, th) => new Promise((res, rej) => {
+  const fr = new FileReader();
+  fr.onerror = rej;
+  fr.onload = () => {
+    const img = new Image();
+    img.onerror = rej;
+    img.onload = () => {
+      const ar = tw / th, w = img.width, h = img.height;
+      let sw, sh; if (w / h > ar) { sh = h; sw = h * ar; } else { sw = w; sh = w / ar; } // center-crop to the target ratio
+      const sx = (w - sw) / 2, sy = (h - sh) / 2;
+      const ow = Math.min(tw, Math.max(320, Math.round(sw))), oh = Math.round(ow / ar);
+      const c = document.createElement("canvas"); c.width = ow; c.height = oh;
+      c.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, ow, oh);
+      let q = 0.85, out = c.toDataURL("image/jpeg", q);
+      while (out.length > 500000 && q > 0.5) { q -= 0.12; out = c.toDataURL("image/jpeg", q); } // stay well under the D1 row limit
+      res(out);
+    };
+    img.src = fr.result;
+  };
+  fr.readAsDataURL(file);
+});
+async function uploadImage(file, tw, th) {
+  const data = await cropTo(file, tw, th);
+  const r = await api("/admin/upload", { method: "POST", body: { data } });
+  return r.url;
+}
+function makePicker(f, box, prevW, prev, del, tw, th) {
+  const input = $(f), bx = $(box), pw = $(prevW), pv = $(prev);
+  let url = "";
+  const sync = () => { bx.classList.toggle("hide", !!url); pw.classList.toggle("hide", !url); if (url) pv.src = url; };
+  bx.onclick = () => input.click();
+  input.onchange = async () => {
+    const file = input.files[0]; if (!file) return;
+    bx.disabled = true; bx.style.opacity = ".6";
+    try { url = await uploadImage(file, tw, th); sync(); }
+    catch (e) { alert("ছবি আপলোড করা যায়নি: " + (e.code === "image_too_big" ? "ছবি খুব বড়।" : e.message || "অজানা সমস্যা")); }
+    bx.disabled = false; bx.style.opacity = ""; input.value = "";
+  };
+  $(del).onclick = () => { url = ""; sync(); };
+  sync();
+  return { get: () => url, set: u => { url = u || ""; sync(); }, clear: () => { url = ""; sync(); } };
+}
+const cP = makePicker("cImgFile", "cUpBox", "cUpPrevW", "cUpPrev", "cUpDel", 1280, 720);      // content: YouTube thumbnail size
+const bP = makePicker("bImgFile", "bUpBox", "bUpPrevW", "bUpPrev", "bUpDel", 1600, 600);      // banner desktop
+const bM = makePicker("bMImgFile", "bMUpBox", "bMUpPrevW", "bMUpPrev", "bMUpDel", 800, 600);  // banner mobile
 $("cSave").onclick = async () => {
-  const body = { id: editId, title: $("cT").value.trim(), category: $("cC").value, image: $("cI").value.trim(), content: $("cD").value.trim() }, m = $("cM");
+  const body = { id: editId, title: $("cT").value.trim(), category: $("cC").value, image: cP.get(), content: $("cD").value.trim() }, m = $("cM");
   if (!body.title || !body.content) { m.className = "msg err"; m.textContent = "শিরোনাম ও বিবরণ দিন।"; return; }
   try { await api("/admin/post", { method: "POST", body }); m.className = "msg ok"; m.textContent = "সেভ হয়েছে।"; resetForm(); await loadAll(); }
-  catch (e) { m.className = "msg err"; m.textContent = e.code === "bad_image" ? "ইমেজ URL http:// বা https:// দিয়ে শুরু হতে হবে।" : "সেভ করা যায়নি।"; }
+  catch (e) { m.className = "msg err"; m.textContent = "সেভ করা যায়নি।"; }
 };
-async function readBannerImage(file) {
-  return new Promise((res, rej) => {
-    const fr = new FileReader();
-    fr.onload = () => { const img = new Image(); img.onload = () => {
-      const max = 1600; let w = img.width, h = img.height;
-      if (w > max || h > max) { const r = Math.min(max / w, max / h); w = Math.round(w * r); h = Math.round(h * r); }
-      const c = document.createElement("canvas"); c.width = w; c.height = h;
-      c.getContext("2d").drawImage(img, 0, 0, w, h);
-      res(c.toDataURL("image/jpeg", 0.85));
-    }; img.onerror = rej; img.src = fr.result; };
-    fr.onerror = rej; fr.readAsDataURL(file);
-  });
-}
-function resetBanner() { bannerEdit = null; ["bT", "bS", "bI", "bC", "bL"].forEach(i => $(i).value = ""); $("bFile").value = ""; $("bActive").checked = true; $("bOrd").value = 0; $("bTitle").textContent = "নতুন হিরো ব্যানার"; $("bCancel").classList.add("hide"); }
+function resetBanner() { bannerEdit = null; ["bT", "bS", "bC", "bL"].forEach(i => $(i).value = ""); bP.clear(); bM.clear(); $("bActive").checked = true; $("bOrd").value = 0; $("bTitle").textContent = "নতুন হিরো ব্যানার"; $("bCancel").classList.add("hide"); }
 $("bCancel").onclick = resetBanner;
 $("bSave").onclick = async () => {
   const m = $("bM");
   if (!$("bT").value.trim()) { m.className = "msg err"; m.textContent = "শিরোনাম দিন।"; return; }
-  let image = $("bI").value.trim();
-  const file = $("bFile").files[0];
-  if (file) {
-    if (file.size > 2500000) { m.className = "msg err"; m.textContent = "ছবি খুব বড় (সর্বোচ্চ ~২.৫ এমবি)।"; return; }
-    try { image = await readBannerImage(file); } catch (e) { m.className = "msg err"; m.textContent = "ছবি পড়া যায়নি।"; return; }
-  }
-  const body = { id: bannerEdit, title: $("bT").value.trim(), subtitle: $("bS").value.trim(), image, cta_label: $("bC").value.trim(), cta_target: $("bL").value.trim(), active: $("bActive").checked ? 1 : 0, ord: parseInt($("bOrd").value, 10) || 0 };
+  const body = { id: bannerEdit, title: $("bT").value.trim(), subtitle: $("bS").value.trim(), image: bP.get(), mobile_image: bM.get(), cta_label: $("bC").value.trim(), cta_target: $("bL").value.trim(), active: $("bActive").checked ? 1 : 0, ord: parseInt($("bOrd").value, 10) || 0 };
   try { await api("/admin/banner", { method: "POST", body }); m.className = "msg ok"; m.textContent = "সেভ হয়েছে।"; resetBanner(); await loadAll(); }
-  catch (e) { m.className = "msg err"; m.textContent = e.code === "bad_image" ? "ইমেজ URL http:// বা https:// দিয়ে শুরু হতে হবে, অথবা ছবি আপলোড করুন।" : "সেভ করা যায়নি।"; }
+  catch (e) { m.className = "msg err"; m.textContent = "সেভ করা যায়নি।"; }
 };
 $("seedBtn").onclick = async () => {
   const m = $("cM");

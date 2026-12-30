@@ -2,7 +2,7 @@ const C = { t: "টেকনোলজি", h: "স্বাস্থ্য ও �
 const P = { [C.t]: ["#0E7C7B", "#0a3d62", "💻"], [C.h]: ["#16a34a", "#0E7C7B", "🌿"], [C.i]: ["#0f766e", "#14532d", "🕌"], [C.g]: ["#F58220", "#b45309", "🌍"], [C.s]: ["#FF6B00", "#9a3412", "📖"] };
 export function art(cat) {
   const [a, b, e] = P[cat] || ["#0E7C7B", "#0a5f5e", "📰"];
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="400" height="200" fill="url(#g)"/><circle cx="340" cy="30" r="70" fill="#fff" opacity=".08"/><text x="200" y="125" font-size="76" text-anchor="middle">${e}</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 225"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="400" height="225" fill="url(#g)"/><circle cx="340" cy="34" r="70" fill="#fff" opacity=".08"/><text x="200" y="142" font-size="76" text-anchor="middle">${e}</text></svg>`;
   return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
 }
 const L = [
