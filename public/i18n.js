@@ -11,6 +11,7 @@ export const catBn = en => (CATS.find(c => c.en === en) || {}).bn || en;
 
 const S = {
   bn: {
+    menu: "মেনু", openMenu: "মেনু খুলুন", close: "বন্ধ করুন", navLabel: "নেভিগেশন",
     home: "হোম", content: "কনটেন্ট", how: "কীভাবে কাজ করে", about: "আমাদের সম্পর্কে", contact: "যোগাযোগ",
     dash: "ড্যাশবোর্ড", login: "লগইন / সাইন আপ", profile: "প্রোফাইল", logout: "লগআউট", reg: "নতুন অ্যাকাউন্ট",
     slogan: "লেখা পড়ুন, ভিউ করুন, আয় করুন বিকাশে", sloganSub: "প্রতিদিন নতুন নতুন লেখা পড়ুন। প্রতিটি বৈধ ভিউ আপনার ওয়ালেটে জমা হবে, ১০ টাকা হলেই টাকা তুলতে পারবেন।",
@@ -38,6 +39,7 @@ const S = {
     light: "লাইট", dark: "ডার্ক", bnName: "বাংলা", enName: "English"
   },
   en: {
+    menu: "Menu", openMenu: "Open menu", close: "Close", navLabel: "Navigation",
     home: "Home", content: "Content", how: "How it works", about: "About us", contact: "Contact",
     dash: "Dashboard", login: "Login / Sign up", profile: "Profile", logout: "Logout", reg: "New account",
     slogan: "Read articles, view them, earn in bKash", sloganSub: "Read fresh articles every day. Every valid view adds to your wallet — withdraw once you reach 10 Taka.",
