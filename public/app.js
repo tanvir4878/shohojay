@@ -7,6 +7,10 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const PER_VIEW = RATE_PER_BATCH / BATCH_VIEWS;
 const bdDay = (d = new Date()) => new Date(d.getTime() + 6 * 36e5).toISOString().slice(0, 10);
 const money = p => ((p || 0) / 100).toFixed(2);
+// Bangla digits (০১২৩...) everywhere in Bangla mode, in the normal Bangla font — easy to read
+const bnNum = v => String(v).replace(/[0-9]/g, d => "০১২৩৪৫৬৭৮৯"[+d]);
+const num = v => (lang === "bn" ? bnNum(v) : String(v));
+const tk = p => "৳ " + num(money(p));
 const thumb = p => p.image || art(p.category);
 const eyeIcon = `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5 5 12 5s10.5 7 10.5 7-3.5 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const PER_HOME = 10, PER_CAT = 20;
@@ -14,7 +18,7 @@ const PER_HOME = 10, PER_CAT = 20;
 let user = null, profile = null, posts = [], views = {}, pageViews = {}, banners = [];
 let lang = (document.documentElement.getAttribute("lang") || localStorage.getItem("sh_lang") || "bn");
 let theme = localStorage.getItem("sh_theme") || (document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
-let timer = null, openId = 0, capToken = "", chart = null, carouselTimer = null, homeRandom = [];
+let timer = null, openId = 0, capToken = "", chart = null, carouselTimer = null, homeRandom = [], booted = false;
 const viewState = { homePage: 0, catName: "all", catPage: 0 };
 
 async function api(path, o = {}) {
@@ -38,10 +42,11 @@ function applyLang() {
   document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = T(el.dataset.i18nPh); });
   updateLangSwitch();
   refreshUI();
+  if (booted) router(); // re-render the current page so dynamic text/digits switch language too
 }
-function updateLangSwitch() { document.querySelectorAll("#langSwitch .ls").forEach(b => b.classList.toggle("on", b.dataset.lang === lang)); }
+function updateLangSwitch() { document.querySelectorAll(".langswitch .ls").forEach(b => b.classList.toggle("on", b.dataset.lang === lang)); }
 $("themeBtn").onclick = () => { theme = theme === "dark" ? "light" : "dark"; localStorage.setItem("sh_theme", theme); applyTheme(); };
-document.querySelectorAll("#langSwitch .ls").forEach(b => b.onclick = () => { lang = b.dataset.lang; localStorage.setItem("sh_lang", lang); applyLang(); });
+document.querySelectorAll(".langswitch .ls").forEach(b => b.onclick = () => { lang = b.dataset.lang; localStorage.setItem("sh_lang", lang); applyLang(); });
 
 /* ---------------- drawer (mobile, slides from right) ---------------- */
 const openNav = () => { $("nav").classList.add("open"); $("drawerBg").classList.add("show"); $("burger").setAttribute("aria-expanded", "true"); document.body.classList.add("nav-open"); };
@@ -49,7 +54,8 @@ const closeNav = () => { $("nav").classList.remove("open"); $("drawerBg").classL
 $("burger").onclick = () => { $("nav").classList.contains("open") ? closeNav() : openNav(); };
 $("drawerBg").onclick = closeNav;
 $("navClose").onclick = closeNav;
-document.querySelectorAll("nav.nav a[href]").forEach(a => a.onclick = closeNav);
+document.querySelectorAll("nav.nav > a[href]").forEach(a => a.onclick = closeNav);
+$("bbMenu") && ($("bbMenu").onclick = openNav);
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeNav(); });
 
 /* ---------------- modals ---------------- */
@@ -86,7 +92,14 @@ function router() {
 }
 function highlightNav() {
   const h = location.hash || "#/";
-  document.querySelectorAll("nav.nav a[href]").forEach(a => a.classList.toggle("active", a.getAttribute("href") === h));
+  document.querySelectorAll("nav.nav > a[href]").forEach(a => a.classList.toggle("active", a.getAttribute("href") === h));
+  const bb = $("bottomBar");
+  if (bb) {
+    const on = (k, yes) => bb.querySelectorAll(`[data-bb="${k}"]`).forEach(el => el.classList.toggle("on", yes));
+    on("home", h === "#/" || h === "" || h === "#");
+    on("content", h.startsWith("#/cat") || h.startsWith("#/post") || h.startsWith("#/info") || h.startsWith("#/how"));
+    on("dash", h.startsWith("#/dash") || h.startsWith("#/profile"));
+  }
 }
 
 /* ---------------- auth UI ---------------- */
@@ -99,6 +112,15 @@ function refreshUI() {
     $("profileBtn").innerHTML = '<svg class="uic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg><span class="pn">' + ((profile.name || user.email).split(" ")[0]) + '</span>'; $("profileBtn").dataset.dyn = "1";
     $("profileBtn").onclick = () => { closeNav(); location.hash = "#/profile"; };
   } else if (!user) { $("profileBtn").dataset.dyn = ""; }
+  const nu = $("navUser");
+  if (nu) {
+    if (user && profile) {
+      const av = profile.avatar ? `<img class="nu-av" src="${esc(profile.avatar)}" alt="">` : `<span class="nu-av letter">${esc((profile.name || "?").trim()[0] || "?")}</span>`;
+      nu.innerHTML = `<a class="nu-card" id="nuGo" href="#/dash">${av}<span class="nut"><b>${esc(profile.name || "—")}</b><small class="num">${esc(profile.email || "")}</small></span><span class="nua">›</span></a>`;
+      $("nuGo").onclick = () => closeNav();
+    } else nu.innerHTML = `<button type="button" class="btn block" id="nuLogin">${esc(T("login"))}</button>`;
+    $("nuLogin") && ($("nuLogin").onclick = () => openAuth("login"));
+  }
   if (!user && (location.hash === "#/dash" || location.hash === "#/profile")) location.hash = "#/";
 }
 function openAuth(tab) { closeNav(); setTab(tab); show("authModal"); }
@@ -149,7 +171,7 @@ function pager(cur, total, key) {
   if (total <= 1) return "";
   let b = `<div class="pager">`;
   b += `<button class="pg" data-page="${Math.max(0, cur - 1)}" ${cur === 0 ? "disabled" : ""}>‹ ${esc(T("prev"))}</button>`;
-  for (let i = 0; i < total; i++) b += `<button class="pg ${i === cur ? "on" : ""}" data-page="${i}">${i + 1}</button>`;
+  for (let i = 0; i < total; i++) b += `<button class="pg ${i === cur ? "on" : ""}" data-page="${i}">${num(i + 1)}</button>`;
   b += `<button class="pg" data-page="${Math.min(total - 1, cur + 1)}" ${cur === total - 1 ? "disabled" : ""}>${esc(T("next"))} ›</button>`;
   return b + `</div>`;
 }
@@ -166,7 +188,7 @@ function postCard(p) {
     <div class="in"><span class="badge">${esc(cEn(p.category))}</span>
     <h3><a href="#/post/${encodeURIComponent(p.id)}" data-link="post">${esc(p.title)}</a></h3>
     <p>${esc((p.content || "").replace(/\n+/g, " ").slice(0, 90))}...</p>
-    <div class="meta"><span class="num ict">${eyeIcon}<span>${v || 0}</span></span><a class="btn sm or" href="#/post/${encodeURIComponent(p.id)}" data-link="post">${esc(T("read"))}</a></div></div></article>`;
+    <div class="meta"><span class="num ict">${eyeIcon}<span>${num(v || 0)}</span></span><a class="btn sm or" href="#/post/${encodeURIComponent(p.id)}" data-link="post">${esc(T("read"))}</a></div></div></article>`;
 }
 function chipsHTML(active) {
   const all = ["all", ...CATS.map(c => c.bn)];
@@ -179,24 +201,27 @@ function heroHTML() {
   if (!banners.length) {
     return `<div class="hero"><div><h1>${esc(T("slogan"))}</h1><p>${esc(T("sloganSub"))}</p>
       <div class="cta"><a class="btn or big" href="#/cat/all" data-link="content">${esc(T("start"))}</a><a class="btn ghost big" href="#/how" data-link="how">${esc(T("learn"))}</a></div></div>
-      <div class="glass"><small>${esc(T("per200"))}</small><b>৳ 0.15</b>${prog(70)}<small class="num">140 / 200 ${esc(T("views"))} (উদাহরণ)</small></div></div>`;
+      <div class="glass"><small>${esc(T("per200"))}</small><b>${tk(15)}</b>${prog(70)}<small class="num">${num(140)} / ${num(200)} ${esc(T("views"))} (উদাহরণ)</small></div></div>`;
   }
-  const slides = banners.map((b, i) => `<div class="slide ${i === 0 ? "on" : ""}" style="${b.image ? `background-image:linear-gradient(rgba(8,22,40,.45),rgba(8,22,40,.62)),url('${esc(b.image)}')` : ''}">
-      <div class="inner"><h1>${esc(b.title)}</h1>${b.subtitle ? `<p>${esc(b.subtitle)}</p>` : ""}${b.cta_label ? `<a class="btn or big" href="${esc(b.cta_target || "#/cat/all")}" ${b.cta_target && /^https?:/.test(b.cta_target) ? 'target="_blank"' : ""}>${esc(b.cta_label)}</a>` : ""}</div></div>`).join("");
-  const dots = banners.map((_, i) => `<button data-dot="${i}" class="${i === 0 ? "on" : ""}" aria-label="slide ${i + 1}"></button>`).join("");
+  const slideBg = u => u ? `background-image:linear-gradient(rgba(8,22,40,.45),rgba(8,22,40,.62)),url('${esc(u)}')` : "";
+  const slides = banners.map((b, i) => `<div class="slide ${i === 0 ? "on" : ""}">
+      <div class="simg d" style="${slideBg(b.image)}"></div>
+      <div class="simg m" style="${slideBg(b.mobile_image || b.image)}"></div>
+      <div class="inner"><h1>${esc(b.title)}</h1>${b.subtitle ? `<p>${esc(b.subtitle)}</p>` : ""}${b.cta_label ? `<a class="btn or big" href="${esc(b.cta_target || "#/cat/all")}" ${b.cta_target && /^https?:/.test(b.cta_target) ? 'target="_blank" rel="noopener"' : ""}>${esc(b.cta_label)}</a>` : ""}</div></div>`).join("");
+  const dots = banners.map((_, i) => `<button data-dot="${i}" class="${i === 0 ? "on" : ""}" aria-label="slide ${num(i + 1)}"></button>`).join("");
   return `<div class="hero carousel" id="carousel" data-count="${banners.length}" data-idx="0" data-auto="1">${slides}
-    <button class="cnav prev" data-c="prev" aria-label="prev">‹</button><button class="cnav next" data-c="next" aria-label="next">›</button>
     <div class="dots" id="dots">${dots}</div></div>`;
 }
 function goSlide(i) {
   const c = $("carousel"); if (!c) return; const n = +c.dataset.count; i = (i + n) % n;
   c.querySelectorAll(".slide").forEach((s, idx) => s.classList.toggle("on", idx === i));
   c.dataset.idx = i; $("dots").querySelectorAll("button").forEach((d, idx) => d.classList.toggle("on", idx === i));
+  startCarousel(); // manual swipe/dot tap restarts the 5s auto-slide countdown
 }
 function startCarousel() {
   const c = $("carousel"); if (!c || c.dataset.auto !== "1") return;
   clearInterval(carouselTimer);
-  carouselTimer = setInterval(() => goSlide((+c.dataset.idx) + 1), 5000);
+  carouselTimer = setInterval(() => goSlide((+c.dataset.idx) + 1), 5000); // auto slide every 5 seconds, no arrows
 }
 function renderHome() {
   const list = [...posts];
@@ -207,12 +232,12 @@ function renderHome() {
   const slice = random.slice(page * PER_HOME, page * PER_HOME + PER_HOME);
   $("view").innerHTML = `
     ${heroHTML()}
-    <div class="strip"><div><b>৳ 0.15</b><small>${esc(T("per200"))}</small></div><div><b>৳ 10</b><small>${esc(T("minwd"))}</small></div><div><b>bKash</b><small>${esc(T("bkashPay"))}</small></div><div><b>৮s</b><small>${esc(T("read8"))}</small></div></div>
+    <div class="strip"><div><b>${tk(15)}</b><small>${esc(T("per200"))}</small></div><div><b>${tk(1000)}</b><small>${esc(T("minwd"))}</small></div><div><b>bKash</b><small>${esc(T("bkashPay"))}</small></div><div><b>${num(8)}s</b><small>${esc(T("read8"))}</small></div></div>
     <h2 class="sec" id="how">${esc(T("howTitle"))}</h2>
     <div class="steps">
-      <div class="card step"><div class="n">1</div><b>${esc(T("step1t"))}</b><p>${esc(T("step1d"))}</p></div>
-      <div class="card step"><div class="n">2</div><b>${esc(T("step2t"))}</b><p>${esc(T("step2d"))}</p></div>
-      <div class="card step"><div class="n">3</div><b>${esc(T("step3t"))}</b><p>${esc(T("step3d"))}</p></div>
+      <div class="card step"><div class="n">${num(1)}</div><b>${esc(T("step1t"))}</b><p>${esc(T("step1d"))}</p></div>
+      <div class="card step"><div class="n">${num(2)}</div><b>${esc(T("step2t"))}</b><p>${esc(T("step2d"))}</p></div>
+      <div class="card step"><div class="n">${num(3)}</div><b>${esc(T("step3t"))}</b><p>${esc(T("step3d"))}</p></div>
     </div>
     <div class="secrow"><h2 class="sec">${esc(T("randomTitle"))}</h2><div class="tools"><input id="q" type="search" data-i18n-ph="searchPh" placeholder="${esc(T("searchPh"))}" aria-label="search"><div class="chips" id="chips">${chipsHTML("all")}</div></div></div>
     <div class="grid" id="posts">${slice.map(postCard).join("")}</div>
@@ -221,7 +246,13 @@ function renderHome() {
   startCarousel();
   $("posts").querySelectorAll("img").forEach(i => i.onerror = () => { i.onerror = null; i.src = art(i.dataset.fb); });
   $("q") && ($("q").oninput = () => { const k = $("q").value.trim().toLowerCase(); const f = [...posts].filter(p => (!k || (p.title + p.content).toLowerCase().includes(k))).slice(0, PER_HOME); $("posts").innerHTML = f.length ? f.map(postCard).join("") : ""; $("emptyPosts").style.display = f.length ? "none" : "block"; $("posts").querySelectorAll("img").forEach(i => i.onerror = () => { i.onerror = null; i.src = art(i.dataset.fb); }); });
-  const c = $("carousel"); if (c) { c.querySelectorAll("[data-c]").forEach(b => b.onclick = () => goSlide(+c.dataset.idx + (b.dataset.c === "next" ? 1 : -1))); $("dots").querySelectorAll("[data-dot]").forEach(b => b.onclick = () => goSlide(+b.dataset.dot)); }
+  const c = $("carousel");
+  if (c) {
+    $("dots").querySelectorAll("[data-dot]").forEach(b => b.onclick = () => goSlide(+b.dataset.dot));
+    let tx = 0; // swipe left/right to change slides (mobile app feel)
+    c.addEventListener("touchstart", e => { tx = e.touches[0].clientX; }, { passive: true });
+    c.addEventListener("touchend", e => { const dx = e.changedTouches[0].clientX - tx; if (Math.abs(dx) > 40) goSlide(+c.dataset.idx + (dx < 0 ? 1 : -1)); }, { passive: true });
+  }
   bindPager();
 }
 
@@ -235,7 +266,7 @@ function renderCategory() {
   $("view").innerHTML = `
     <div class="sechead"><a class="back" href="#/" data-link="home">‹ ${esc(T("backHome"))}</a>
       <h1>${esc(name === "all" ? T("allContent") : cEn(name))}</h1>
-      <p class="sub">${list.length} ${esc(T("posts"))}</p></div>
+      <p class="sub">${num(list.length)} ${esc(T("posts"))}</p></div>
     <div class="tools"><input id="q" type="search" data-i18n-ph="searchPh" placeholder="${esc(T("searchPh"))}" aria-label="search"><div class="chips" id="chips">${chipsHTML(name)}</div></div>
     <div class="grid" id="posts">${slice.length ? slice.map(postCard).join("") : ""}</div>
     ${pager(page, total)}<p class="msg" id="emptyPosts">${esc(T("noPosts"))}</p>`;
@@ -250,13 +281,13 @@ function startRead(p) {
   stopTimer(); const my = openId; const m = $("rMsg"); if (!m) return;
   if (!user) { m.textContent = T("loginToEarn"); return; }
   if (profile && profile.banned) { m.className = "msg err"; m.textContent = SRV.banned; return; }
-  m.textContent = T("wait");
+    m.textContent = T("wait");
   api("/view/start", { method: "POST", body: { postId: p.id } }).then(r => {
-    if (my !== openId) return; const total = r.seconds; let left = total; m.textContent = `ভিউ গণনার জন্য আর ${left} সেকেন্ড পড়ুন...`;
+    if (my !== openId) return; const total = r.seconds; let left = total; m.textContent = `ভিউ গণনার জন্য আর ${num(left)} সেকেন্ড পড়ুন...`;
     timer = setInterval(async () => {
       if (document.hidden) return;
       left--; $("rBar").style.width = ((total - left) / total * 100) + "%";
-      if (left > 0) { m.textContent = `ভিউ গণনার জন্য আর ${left} সেকেন্ড পড়ুন...`; return; }
+      if (left > 0) { m.textContent = `ভিউ গণনার জন্য আর ${num(left)} সেকেন্ড পড়ুন...`; return; }
       clearInterval(timer); timer = null;
       try { const c = await api("/view/claim", { method: "POST", body: { ticket: r.ticket } }); profile = c.me; m.className = "msg ok"; if (c.counted) { m.textContent = T("counted"); p.views = (p.views || 0) + 1; toast("ভিউ যোগ হয়েছে"); } else { m.className = "msg"; m.textContent = T("already"); } } catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); }
     }, 1000);
@@ -271,7 +302,7 @@ function renderPost(id) {
       <span class="badge">${esc(cEn(p.category))}</span>
       <h1>${esc(p.title)}</h1>
       ${p.image ? `<img class="full" src="${esc(p.image)}" data-fb="${esc(p.category)}" alt="">` : ""}
-      <div class="meta"><span class="num ict">${eyeIcon}<span id="pvCount">${v || 0}</span> ${esc(T("views"))}</span></div>
+      <div class="meta"><span class="num ict">${eyeIcon}<span id="pvCount">${num(v || 0)}</span> ${esc(T("views"))}</span></div>
       <div class="article">${esc(p.content)}</div>
       <div class="prog" style="margin-top:16px"><i id="rBar"></i></div><div class="msg" id="rMsg"></div>
     </article>`;
@@ -321,42 +352,53 @@ function renderProfile() {
   const p = profile;
   const av = p.avatar || "";
   const created = (p.created_at || "").slice(0, 10) || "-";
-  $("view").innerHTML = `<div class="sechead"><a class="back" href="#/" data-link="home">‹ ${esc(T("backHome"))}</a><h1>${esc(p.name || T("profile"))}</h1></div>
-    <div class="two">
-      <div class="card pad profcard">
-        <div class="avwrap">${av ? `<img id="avImg" class="avatar" src="${esc(av)}" alt="">` : `<div id="avImg" class="avatar letter">${esc((p.name || "?").trim()[0] || "?")}</div>`}</div>
-        <label class="btn sm" style="margin-top:10px;display:inline-block">${esc(T("uploadPhoto"))}<input id="avIn" type="file" accept="image/*" hidden></label>
-        <div class="msg" id="avMsg"></div>
-        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" id="toDash">${esc(T("toDash"))}</button><button class="btn red sm" id="pLogout">${esc(T("logout"))}</button></div>
-      </div>
-      <div class="card pad">
-        <h3 style="margin-top:0">${esc(T("details"))}</h3>
-        <table class="kv"><tbody>
-          <tr><td>${esc(T("profile"))}</td><td>${esc(p.name || "-")}</td></tr>
-          <tr><td>ইমেইল</td><td class="num">${esc(p.email)}</td></tr>
-          <tr><td>মোবাইল</td><td class="num">${esc(p.mobile || "-")}</td></tr>
-          <tr><td>লিঙ্গ</td><td>${esc(p.gender || "-")}</td></tr>
-          <tr><td>জন্ম তারিখ</td><td class="num">${esc(p.birthday || "-")}</td></tr>
-          <tr><td>${esc(T("accAge"))}</td><td class="num">${esc(created)}</td></tr>
-          <tr><td>${esc(T("balance"))}</td><td class="num">৳ ${money(p.balance)}</td></tr>
-          <tr><td>${esc(T("totalEarned"))}</td><td class="num">৳ ${money(p.totalEarned)}</td></tr>
-          <tr><td>${esc(T("totalViews"))}</td><td class="num">${p.totalViews || 0}</td></tr>
-          ${p.banned ? `<tr><td></td><td style="color:#dc2626">${esc(T("banned"))}</td></tr>` : ""}
-        </tbody></table>
+  const avHTML = (cls) => av ? `<img class="${cls}" src="${esc(av)}" alt="">` : `<span class="${cls} letter">${esc((p.name || "?").trim()[0] || "?")}</span>`;
+  const row = (label, value, cls = "") => `<div class="kv2"><span class="k">${esc(label)}</span><span class="v num ${cls}">${value}</span></div>`;
+  $("view").innerHTML = `
+    <div class="prof-hero">
+      <div class="ph-cover"></div>
+      <div class="ph-main">
+        ${avHTML("avatar ph-av")}
+        <div class="ph-info">
+          <h1>${esc(p.name || T("profile"))}</h1>
+          <p class="num">${esc(p.email || "")}</p>
+          <span class="ph-badge">${esc(T("memberSince"))}: ${num(created)}${p.banned ? ` · <b style="color:#fca5a5">${esc(T("banned"))}</b>` : ""}</span>
+        </div>
       </div>
     </div>
-    <div class="card pad" style="margin-top:16px">
-      <details><summary style="cursor:pointer;font-weight:600">${esc(T("cp"))}</summary>
-        <label for="ppOld">${esc(T("curPass"))}</label><input id="ppOld" type="password" autocomplete="current-password">
-        <label for="ppNew">${esc(T("newPass"))}</label><input id="ppNew" type="password" autocomplete="new-password">
-        <button class="btn sm" style="margin-top:8px" id="ppGo">${esc(T("change"))}</button><div class="msg" id="ppMsg"></div>
-      </details>
+    <div class="mini-stats">
+      <div class="card mst"><small>${esc(T("balance"))}</small><b class="num">${tk(p.balance)}</b></div>
+      <div class="card mst"><small>${esc(T("totalEarned"))}</small><b class="num">${tk(p.totalEarned)}</b></div>
+      <div class="card mst"><small>${esc(T("totalViews"))}</small><b class="num">${num(p.totalViews || 0)}</b></div>
+    </div>
+    <div class="two">
+      <div class="card pad">
+        <b class="cardtitle">${esc(T("details"))}</b>
+        ${row(T("profile"), esc(p.name || "-"))}
+        ${row("ইমেইল", esc(p.email))}
+        ${row("মোবাইল", esc(p.mobile || "-"))}
+        ${row("লিঙ্গ", esc(p.gender || "-"))}
+        ${row("জন্ম তারিখ", num(p.birthday || "-"))}
+        ${row(T("accAge"), num(created))}
+      </div>
+      <div class="card pad">
+        <b class="cardtitle">${esc(T("acctSet"))}</b>
+        <div class="avrow">${avHTML("avatar sm-av")}
+          <div><label class="btn sm" style="display:inline-block">${esc(T("uploadPhoto"))}<input id="avIn" type="file" accept="image/*" hidden></label><div class="msg" id="avMsg"></div></div>
+        </div>
+        <details class="cpd"><summary>${esc(T("cp"))}</summary>
+          <label for="ppOld">${esc(T("curPass"))}</label><input id="ppOld" type="password" autocomplete="current-password">
+          <label for="ppNew">${esc(T("newPass"))}</label><input id="ppNew" type="password" autocomplete="new-password">
+          <button class="btn sm" style="margin-top:8px" id="ppGo">${esc(T("change"))}</button><div class="msg" id="ppMsg"></div>
+        </details>
+        <div class="pactions"><button class="btn or" id="toDash">${esc(T("toDash"))}</button><button class="btn red" id="pLogout">${esc(T("logout"))}</button></div>
+      </div>
     </div>`;
   $("toDash").onclick = () => location.hash = "#/dash";
   $("pLogout").onclick = logout;
   $("avIn").onchange = async () => {
     const f = $("avIn").files[0]; if (!f) return; const m = $("avMsg"); m.className = "msg"; m.textContent = T("wait");
-    try { const data = await readImage(f); const r = await api("/avatar", { method: "POST", body: { avatar: data } }); profile = r.me; document.querySelector(".avwrap").innerHTML = `<img id="avImg" class="avatar" src="${data}">`; m.className = "msg ok"; m.textContent = "ছবি সেভ হয়েছে।"; toast("ছবি সেভ হয়েছে"); }
+    try { const data = await readImage(f); const r = await api("/avatar", { method: "POST", body: { avatar: data } }); profile = r.me; renderProfile(); toast("ছবি সেভ হয়েছে"); }
     catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); }
   };
   $("ppGo").onclick = async () => {
@@ -370,25 +412,46 @@ function renderProfile() {
 async function renderDash() {
   if (!user) { openAuth("login"); return; }
   const [a, s] = await Promise.all([api("/me"), api("/stats")]); profile = a.me; if (!profile) return;
-  $("view").innerHTML = `<div class="sechead"><a class="back" href="#/" data-link="home">‹ ${esc(T("backHome"))}</a><h1 id="hi">${esc(T("welcome"))}, ${esc(profile.name || "বন্ধু")}!</h1></div>
-    <div class="two">
-      <div class="wallet"><small>${esc(T("balance"))}</small><b class="num" id="wBal">৳ ${money(profile.balance)}</b>
-        <div class="meta" style="color:#cfe9e8"><span>${esc(T("totalEarned"))}: <span class="num" id="wEarn">${money(profile.totalEarned)}</span> ৳</span><span>${esc(T("totalViews"))}: <span class="num" id="wViews">${profile.totalViews || 0}</span></span></div></div>
-      <div class="card pad"><b>${esc(T("nextEarn"))}</b><div class="prog" style="margin:10px 0"><i id="progBar"></i></div><small id="progTxt" class="num"></small></div>
+  const av = profile.avatar;
+  const avHTML = av ? `<img class="d-av" src="${esc(av)}" alt="">` : `<span class="d-av letter">${esc((profile.name || "?").trim()[0] || "?")}</span>`;
+  $("view").innerHTML = `
+    <div class="dash-top">
+      <div class="dt-l">${avHTML}<div><h1>${esc(T("welcome"))}, ${esc((profile.name || "বন্ধু").split(" ")[0])}!</h1><p class="sub">${esc(T("wallet"))} · <span class="num">${esc(profile.email || "")}</span></p></div></div>
+      <a class="btn ghost sm" href="#/profile" data-link="profile">${esc(T("profile"))}</a>
+    </div>
+    <div class="walletx">
+      <div class="wx-l">
+        <small>${esc(T("balance"))}</small>
+        <b class="num">${tk(profile.balance)}</b>
+        <div class="wx-meta"><span>${esc(T("totalEarned"))} <b class="num">${tk(profile.totalEarned)}</b></span><span>${esc(T("totalViews"))} <b class="num">${num(profile.totalViews || 0)}</b></span></div>
+      </div>
+      <button type="button" class="btn or wx-btn" id="wxWd">${esc(T("withdraw"))}</button>
+    </div>
+    <div class="qgrid">
+      <a class="card qt" href="#/cat/all" data-link="content"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10.5 5 8.4 4.5 6 4.5c-1 0-2 .1-3 .4v13.6c1-.3 2-.4 3-.4 2.4 0 4.5.5 6 2 1.5-1.5 3.6-2 6-2 1 0 2 .1 3 .4V4.9c-1-.3-2-.4-3-.4-2.4 0-4.5.5-6 2Z"/><path d="M12 6.5v13.6"/></svg></span><span>${esc(T("start"))}</span></a>
+      <a class="card qt" href="#/how" data-link="how"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 0 1 4.8.8c0 1.6-2.4 2-2.4 3.4"/><circle cx="12" cy="16.8" r=".2"/></svg></span><span>${esc(T("how"))}</span></a>
+      <button type="button" class="card qt" id="qaWd"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16.5 15h.01"/></svg></span><span>${esc(T("withdraw"))}</span></button>
+      <a class="card qt" href="#/profile" data-link="profile"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg></span><span>${esc(T("profile"))}</span></a>
     </div>
     <div class="stats" id="stats"></div>
-    <div class="card pad"><b>${esc(T("weekViews"))}</b><canvas id="chart" height="110"></canvas></div>
-    <div class="two" style="margin-top:16px">
-      <div class="card pad"><b>${esc(T("bkashNum"))}</b><label for="bk">১১ ডিজিটের পার্সোনাল নম্বর</label><input id="bk" inputmode="numeric" maxlength="11" placeholder="01XXXXXXXXX"><button class="btn" style="margin-top:10px" id="saveBk">${esc(T("save"))}</button><div class="msg" id="bkMsg"></div></div>
-      <div class="card pad"><b>${esc(T("withdraw"))}</b> <small>(ন্যূনতম ৳${MIN_WITHDRAW})</small><label for="wAmt">${esc(T("amt"))}</label><input id="wAmt" type="number" min="10" step="0.01"><button class="btn or" style="margin-top:10px" id="wdBtn">${esc(T("wdReq"))}</button><div class="msg" id="wdMsg"></div></div>
+    <div class="two">
+      <div class="card pad"><b class="cardtitle">${esc(T("nextEarn"))}</b><div class="prog" style="margin:10px 0"><i id="progBar"></i></div><small id="progTxt" class="num"></small></div>
+      <div class="card pad"><b class="cardtitle">${esc(T("weekViews"))}</b><canvas id="chart" height="110"></canvas></div>
     </div>
-    <h2>${esc(T("wdHist"))}</h2>
+    <div class="two" style="margin-top:16px">
+      <div class="card pad"><b class="cardtitle">${esc(T("bkashNum"))}</b><label for="bk">১১ ডিজিটের পার্সোনাল নম্বর</label><input id="bk" inputmode="numeric" maxlength="11" placeholder="01XXXXXXXXX"><button class="btn" style="margin-top:10px" id="saveBk">${esc(T("save"))}</button><div class="msg" id="bkMsg"></div></div>
+      <div class="card pad" id="wdcard"><b class="cardtitle">${esc(T("withdraw"))}</b> <small>(ন্যূনতম ${tk(MIN_WITHDRAW * 100)})</small><label for="wAmt">${esc(T("amt"))}</label><input id="wAmt" type="number" min="10" step="0.01"><button class="btn or" style="margin-top:10px" id="wdBtn">${esc(T("wdReq"))}</button><div class="msg" id="wdMsg"></div></div>
+    </div>
+    <h2 class="sec">${esc(T("wdHist"))}</h2>
     <div class="card tbl"><table><thead><tr><th>${esc(T("date"))}</th><th>${esc(T("amount"))}</th><th>${esc(T("bkashNum"))}</th><th>${esc(T("status"))}</th></tr></thead><tbody id="wdBody"></tbody></table></div>`;
-  const un = profile.unclaimed || 0; $("progBar").style.width = (un / BATCH_VIEWS * 100) + "%"; $("progTxt").textContent = `${un} / ${BATCH_VIEWS} ${esc(T("views"))}`;
+  $("wxWd").onclick = () => { const el = $("wdcard"); el && el.scrollIntoView({ behavior: "smooth", block: "center" }); };
+  $("qaWd").onclick = () => { const el = $("wdcard"); el && el.scrollIntoView({ behavior: "smooth", block: "center" }); };
+  const un = profile.unclaimed || 0; $("progBar").style.width = (un / BATCH_VIEWS * 100) + "%"; $("progTxt").textContent = `${num(un)} / ${num(BATCH_VIEWS)} ${esc(T("views"))}`;
   $("bk").value = profile.bkash || "";
   const map = {}; s.days.forEach(d => map[d.day] = d.v);
   const sum = n => { let tt = 0; for (let i = 0; i < n; i++) { const d = new Date(); d.setDate(d.getDate() - i); tt += map[bdDay(d)] || 0; } return tt; };
-  $("stats").innerHTML = [[T("todayV"), sum(1)], [T("weekV"), sum(7)], [T("monthV"), sum(30)]].map(([l, v]) => `<div class="card stat"><small>${l}</small><b>${v}</b><small>${esc(T("views"))} ≈ ৳ <span class="num">${(v * PER_VIEW).toFixed(2)}</span></small></div>`).join("");
+  const stIcon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.6"/></svg>';
+  $("stats").innerHTML = [[T("todayV"), sum(1)], [T("weekV"), sum(7)], [T("monthV"), sum(30)], [T("totalViews"), profile.totalViews || 0]].map(([l, v]) => `<div class="card stat"><span class="stic">${stIcon}</span><small>${l}</small><b>${num(v)}</b><small>${esc(T("views"))} ${esc(T("approx"))} <span class="num">${tk(Math.round(v * PER_VIEW * 100))}</span></small></div>`).join("");
   const labels = [], data = [];
   for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); labels.push(bdDay(d).slice(5)); data.push(map[bdDay(d)] || 0); }
   if (chart) chart.destroy();
@@ -396,7 +459,7 @@ async function renderDash() {
   $("saveBk").onclick = async () => { const m = $("bkMsg"); try { const r = await api("/bkash", { method: "POST", body: { number: $("bk").value.trim() } }); profile = r.me; m.className = "msg ok"; m.textContent = "বিকাশ নম্বর সেভ হয়েছে।"; toast("বিকাশ নম্বর সেভ হয়েছে"); } catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); } };
   $("wdBtn").onclick = async () => { const m = $("wdMsg"); m.className = "msg err"; try { await api("/withdraw", { method: "POST", body: { amount: parseFloat($("wAmt").value) } }); m.className = "msg ok"; m.textContent = "রিকোয়েস্ট জমা হয়েছে।"; $("wAmt").value = ""; toast("উইথড্র রিকোয়েস্ট জমা হয়েছে"); renderDash(); } catch (e) { m.textContent = msgOf(e.code); } };
   const rows = (await api("/withdrawals")).rows;
-  $("wdBody").innerHTML = rows.length ? rows.map(r => `<tr><td>${esc((r.created_at || "").slice(0, 10))}</td><td>৳ ${money(r.amount)}</td><td>${esc(r.bkash)}</td><td><span class="st ${esc(r.status)}">${esc(r.status)}</span></td></tr>`).join("") : `<tr><td colspan="4">এখনো কোনো উইথড্র নেই।</td></tr>`;
+  $("wdBody").innerHTML = rows.length ? rows.map(r => `<tr><td>${num((r.created_at || "").slice(0, 10))}</td><td>${tk(r.amount)}</td><td>${esc(r.bkash)}</td><td><span class="st ${esc(r.status)}">${esc(r.status)}</span></td></tr>`).join("") : `<tr><td colspan="4">${esc(T("wdNone"))}</td></tr>`;
 }
 
 /* ---------------- init ---------------- */
@@ -406,6 +469,7 @@ async function init() {
   homeRandom = [...posts].sort(() => Math.random() - 0.5);
   applyTheme(); applyLang();
   router();
+  booted = true;
 }
 applyTheme();
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();

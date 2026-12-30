@@ -23,15 +23,18 @@ async function ensureSchema(db) {
       `CREATE TABLE IF NOT EXISTS post_views (post_id TEXT PRIMARY KEY, views INTEGER DEFAULT 0)`,
       `CREATE TABLE IF NOT EXISTS page_views (post_id TEXT PRIMARY KEY, views INTEGER DEFAULT 0)`,
       `CREATE TABLE IF NOT EXISTS daily_views (uid TEXT, day TEXT, post_id TEXT, PRIMARY KEY (uid, day, post_id))`,
-      `CREATE TABLE IF NOT EXISTS hero_banners (id TEXT PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT DEFAULT '', image TEXT DEFAULT '', cta_label TEXT DEFAULT '', cta_target TEXT DEFAULT '', active INTEGER DEFAULT 1, ord INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))`,
+      `CREATE TABLE IF NOT EXISTS hero_banners (id TEXT PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT DEFAULT '', image TEXT DEFAULT '', mobile_image TEXT DEFAULT '', cta_label TEXT DEFAULT '', cta_target TEXT DEFAULT '', active INTEGER DEFAULT 1, ord INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))`,
       `CREATE TABLE IF NOT EXISTS withdrawals (id TEXT PRIMARY KEY, uid TEXT, email TEXT, amount INTEGER, bkash TEXT, status TEXT DEFAULT 'Pending', created_at TEXT DEFAULT (datetime('now')))`,
       `CREATE INDEX IF NOT EXISTS idx_wd_uid ON withdrawals(uid)`,
       `CREATE TABLE IF NOT EXISTS captcha_used (id TEXT PRIMARY KEY, exp INTEGER)`,
-      `CREATE TABLE IF NOT EXISTS login_fails (email TEXT PRIMARY KEY, n INTEGER, ts INTEGER)`
+      `CREATE TABLE IF NOT EXISTS login_fails (email TEXT PRIMARY KEY, n INTEGER, ts INTEGER)`,
+      // uploaded images (admin panel upload buttons) are stored straight in D1 and served via /api/asset/<id>
+      `CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))`
     ];
     for (const s of stmts) await db.prepare(s).run();
-    // avatar column may be absent on schemas created before it was added
+    // columns that may be absent on schemas created before they were added
     try { await db.prepare(`ALTER TABLE users ADD COLUMN avatar TEXT DEFAULT ''`).run(); } catch (_) { }
+    try { await db.prepare(`ALTER TABLE hero_banners ADD COLUMN mobile_image TEXT DEFAULT ''`).run(); } catch (_) { }
   })();
   try { await schemaReady; } catch (e) { schemaReady = null; throw e; }
   return schemaReady;
@@ -128,6 +131,14 @@ async function handle(request, env, path) {
     if (!env.DB) fail(500, "no_db");
     await ensureSchema(env.DB);
     if (!env.SESSION_SECRET) fail(500, "no_secret");
+    // uploaded images: public, immutable, cached forever (ids are random UUIDs)
+    if (path.startsWith("/asset/") && m === "GET") {
+      const id = path.slice(7);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) fail(404, "not_found");
+      const row = await env.DB.prepare("SELECT mime,data FROM uploads WHERE id=?").bind(id).first();
+      if (!row) fail(404, "not_found");
+      return new Response(ub64(row.data), { headers: { "Content-Type": row.mime, "Cache-Control": "public, max-age=31536000, immutable" } });
+    }
     const body = m === "GET" || m === "DELETE" ? {} : await request.json().catch(() => ({}));
     if (path === "/posts" && m === "GET") {
       const p = await env.DB.prepare("SELECT id,title,category,image,content,created_at FROM posts ORDER BY rowid DESC").all();
@@ -137,7 +148,7 @@ async function handle(request, env, path) {
     }
     // public hero banners (controlled from the admin panel)
     if (path === "/banners" && m === "GET") {
-      const b = (await env.DB.prepare("SELECT id,title,subtitle,image,cta_label,cta_target FROM hero_banners WHERE active=1 ORDER BY ord ASC, rowid DESC").all()).results;
+      const b = (await env.DB.prepare("SELECT id,title,subtitle,image,mobile_image,cta_label,cta_target FROM hero_banners WHERE active=1 ORDER BY ord ASC, rowid DESC").all()).results;
       return json({ banners: b });
     }
     // raw page-view counter: counts EVERY open of a content page, no daily limit (separate from earnings)
@@ -231,24 +242,35 @@ async function adminApi(req, env, path, m, body, url) {
       users: await q("SELECT id,email,name,mobile,age,bkash,balance,total_views,banned FROM users ORDER BY rowid DESC"),
       posts: await q("SELECT p.id,p.title,p.category,p.image,p.content,COALESCE(v.views,0) AS views FROM posts p LEFT JOIN post_views v ON v.post_id=p.id ORDER BY p.rowid DESC"),
       withdrawals: await q("SELECT id,email,bkash,amount,status,created_at FROM withdrawals ORDER BY rowid DESC LIMIT 300"),
-      banners: await q("SELECT id,title,subtitle,image,cta_label,cta_target,active,ord FROM hero_banners ORDER BY ord ASC, rowid DESC"),
+      banners: await q("SELECT id,title,subtitle,image,mobile_image,cta_label,cta_target,active,ord FROM hero_banners ORDER BY ord ASC, rowid DESC"),
       totalViews: (await db.prepare("SELECT COALESCE(SUM(views),0) AS t FROM post_views").first()).t
     });
   }
+  // store an uploaded image in D1, return its serving URL (used by the admin upload buttons)
+  if (path === "/admin/upload" && m === "POST") {
+    const d = String(body.data || ""), mt = d.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/);
+    if (!mt) fail(400, "bad_image");
+    if (mt[2].length > 1400000) fail(400, "image_too_big"); // ~1 MB binary, under the 2 MB D1 row limit
+    const id = crypto.randomUUID();
+    await db.prepare("INSERT INTO uploads(id,mime,data) VALUES(?,?,?)").bind(id, mt[1] === "image/jpg" ? "image/jpeg" : mt[1], mt[2]).run();
+    return json({ url: "/api/asset/" + id });
+  }
   if (path === "/admin/post" && m === "POST") {
     const t = String(body.title || "").trim(), c = String(body.category || "").trim(), ct = String(body.content || "").trim(), im = String(body.image || "").trim();
-    if (!t || !c || !ct) fail(400, "missing"); if (im && !/^https?:\/\//.test(im)) fail(400, "bad_image");
+    if (!t || !c || !ct) fail(400, "missing"); if (im && !/^(https?:\/\/|\/api\/asset\/|data:image\/)/.test(im)) fail(400, "bad_image");
     if (body.id) await db.prepare("UPDATE posts SET title=?,category=?,image=?,content=? WHERE id=?").bind(t, c, im, ct, String(body.id)).run();
     else await db.prepare("INSERT INTO posts(id,title,category,image,content) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(), t, c, im, ct).run();
     return json({ ok: true });
   }
   if (path === "/admin/post" && m === "DELETE") { await db.prepare("DELETE FROM posts WHERE id=?").bind(url.searchParams.get("id") || "").run(); return json({ ok: true }); }
   if (path === "/admin/banner" && m === "POST") {
-    const t = String(body.title || "").trim(), sub = String(body.subtitle || "").trim(), im = String(body.image || "").trim(), cta = String(body.cta_label || "").trim(), tgt = String(body.cta_target || "").trim();
-    if (!t) fail(400, "missing"); if (im && !/^https?:\/\//.test(im) && !/^data:image\//.test(im)) fail(400, "bad_image");
+    const t = String(body.title || "").trim(), sub = String(body.subtitle || "").trim(), im = String(body.image || "").trim(), mim = String(body.mobile_image || "").trim(), cta = String(body.cta_label || "").trim(), tgt = String(body.cta_target || "").trim();
+    if (!t) fail(400, "missing");
+    const okImg = u => !u || /^(https?:\/\/|\/api\/asset\/|data:image\/)/.test(u);
+    if (!okImg(im) || !okImg(mim)) fail(400, "bad_image");
     const ord = parseInt(body.ord, 10) || 0, active = body.active ? 1 : 0;
-    if (body.id) await db.prepare("UPDATE hero_banners SET title=?,subtitle=?,image=?,cta_label=?,cta_target=?,active=?,ord=? WHERE id=?").bind(t, sub, im, cta, tgt, active, ord, String(body.id)).run();
-    else await db.prepare("INSERT INTO hero_banners(id,title,subtitle,image,cta_label,cta_target,active,ord) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), t, sub, im, cta, tgt, active, ord).run();
+    if (body.id) await db.prepare("UPDATE hero_banners SET title=?,subtitle=?,image=?,mobile_image=?,cta_label=?,cta_target=?,active=?,ord=? WHERE id=?").bind(t, sub, im, mim, cta, tgt, active, ord, String(body.id)).run();
+    else await db.prepare("INSERT INTO hero_banners(id,title,subtitle,image,mobile_image,cta_label,cta_target,active,ord) VALUES(?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), t, sub, im, mim, cta, tgt, active, ord).run();
     return json({ ok: true });
   }
   if (path === "/admin/banner" && m === "DELETE") { await db.prepare("DELETE FROM hero_banners WHERE id=?").bind(url.searchParams.get("id") || "").run(); return json({ ok: true }); }
