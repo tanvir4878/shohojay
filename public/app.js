@@ -392,7 +392,7 @@ async function renderDash() {
   const labels = [], data = [];
   for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); labels.push(bdDay(d).slice(5)); data.push(map[bdDay(d)] || 0); }
   if (chart) chart.destroy();
-  chart = new Chart($("chart"), { type: "bar", data: { labels, datasets: [{ label: T("views"), data, backgroundColor: "#2563eb", borderRadius: 6 }] }, options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+  chart = new Chart($("chart"), { type: "bar", data: { labels, datasets: [{ label: T("views"), data, backgroundColor: getComputedStyle(document.documentElement).getPropertyValue("--a").trim() || "#c62828", borderRadius: 6 }] }, options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
   $("saveBk").onclick = async () => { const m = $("bkMsg"); try { const r = await api("/bkash", { method: "POST", body: { number: $("bk").value.trim() } }); profile = r.me; m.className = "msg ok"; m.textContent = "বিকাশ নম্বর সেভ হয়েছে।"; toast("বিকাশ নম্বর সেভ হয়েছে"); } catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); } };
   $("wdBtn").onclick = async () => { const m = $("wdMsg"); m.className = "msg err"; try { await api("/withdraw", { method: "POST", body: { amount: parseFloat($("wAmt").value) } }); m.className = "msg ok"; m.textContent = "রিকোয়েস্ট জমা হয়েছে।"; $("wAmt").value = ""; toast("উইথড্র রিকোয়েস্ট জমা হয়েছে"); renderDash(); } catch (e) { m.textContent = msgOf(e.code); } };
   const rows = (await api("/withdrawals")).rows;
