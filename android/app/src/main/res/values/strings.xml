@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Shohojay</string>
+    <string name="home_url">https://shohojay.com</string>
+    <string name="offline_title">ইন্টারনেট নেই</string>
+    <string name="offline_msg">সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।</string>
+    <string name="retry">আবার চেষ্টা করুন</string>
+    <string name="loading">লোড হচ্ছে…</string>
+</resources>

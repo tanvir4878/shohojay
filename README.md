@@ -13,6 +13,7 @@ schema.sql         (database tables)
 00-reset-old.sql   (only if you ran an older schema before)
 src/worker.js      (server / API)
 public/            (index.html, admin.html, style.css, app.js, admin.js, seed.js, site-config.js)
+android/           (Android app source — open in Android Studio, build the APK/AAB for Google Play; see android/README.md)
 ```
 
 ## Setup (short)
@@ -60,6 +61,9 @@ public/            (index.html, admin.html, style.css, app.js, admin.js, seed.js
 ## মাইগ্রেশন (আগে থেকে চলা ডাটাবেস)
 যদি আপনার ডাটাবেস আগে থেকেই চলছে, তবে `schema.sql` চালানোর আগে `01-migrate.sql`, `02-migrate.sql` ও `03-migrate.sql` চালিয়ে নিন (`avatar`, হিরো ব্যানারের `mobile_image`, সিকিউরিটি প্রশ্নের `sec_question`/`sec_answer` কলাম, `uploads` ও `reset_fails` টেবিল যোগ করবে)। নতুন ডাটাবেসে শুধু `schema.sql` চালালেই হবে।
 (Worker চালু হওয়ার সময় এই কলাম/টেবিল এমনিতেও যোগ করে নেয়, তাই মাইগ্রেশন ফাইল চালানো ঐচ্ছিক।)
+
+## Android app
+`android/` contains the full Android Studio project (WebView app around this site, with your logo as the icon). Open it in Android Studio, press Run to test, and **Build → Generate Signed App Bundle** to produce the `.aab` for Google Play. Step-by-step instructions (keystore, Play Console listing, screenshots) are in `android/README.md`.
 
 ## Backup
 D1 > your database > Time Travel (restore recent states), or run `wrangler d1 export shohojay-db --remote --output=backup.sql`.

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shohojay brand dark red -->
+    <color name="brand">#760C0C</color>
+    <color name="brand_dark">#5A0808</color>
+    <color name="ic_launcher_background">#760C0C</color>
+    <color name="splash_bg">#760C0C</color>
+</resources>

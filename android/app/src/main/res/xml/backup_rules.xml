@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WebView data only — nothing sensitive to back up -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="WebViewChromiumPrefs.xml" />
+    <exclude domain="file" path="webview" />
+</full-backup-content>
