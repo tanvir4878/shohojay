@@ -9,9 +9,33 @@ export const CATS = [
 export const catEn = bn => (CATS.find(c => c.bn === bn) || {}).en || bn;
 export const catBn = en => (CATS.find(c => c.en === en) || {}).bn || en;
 
+// password-recovery questions. The user picks one (or writes their own) at sign-up;
+// the answer is hashed on the server, so it is never stored in plain text.
+export const SECQ = [
+  { bn: "আপনার প্রথম স্কুলের নাম কী?", en: "What is the name of your first school?" },
+  { bn: "আপনার মায়ের নাম কী?", en: "What is your mother's name?" },
+  { bn: "আপনার প্রিয় শিক্ষকের নাম কী?", en: "What is your favourite teacher's name?" },
+  { bn: "আপনি কোন শহরে জন্মেছেন?", en: "Which city were you born in?" },
+  { bn: "আপনার প্রথম পোষা প্রাণীর নাম কী ছিল?", en: "What was your first pet's name?" },
+  { bn: "আপনার প্রিয় খাবারের নাম কী?", en: "What is your favourite food?" }
+];
+
 const S = {
   bn: {
     menu: "মেনু", openMenu: "মেনু খুলুন", close: "বন্ধ করুন", navLabel: "নেভিগেশন",
+    emailLbl: "ইমেইল", forgotLink: "পাসওয়ার্ড ভুলে গেছেন?",
+    forgotTitle: "পাসওয়ার্ড রিকভার করুন", forgotSub: "অ্যাকাউন্টের ইমেইল দিন, সিকিউরিটি প্রশ্নের উত্তর মিলিয়ে নতুন পাসওয়ার্ড সেট করুন।",
+    backToLogin: "← লগইনে ফিরুন", next: "এগিয়ে যান", verify: "যাচাই করুন", resetPass: "পাসওয়ার্ড সেট করুন",
+    yourQuestion: "আপনার সিকিউরিটি প্রশ্ন", yourAnswer: "উত্তর", newPass2: "নতুন পাসওয়ার্ড আবার দিন",
+    secQTitle: "সিকিউরিটি প্রশ্ন", secQLabel: "সিকিউরিটি প্রশ্ন বাছাই করুন", secALabel: "উত্তর",
+    secQOwn: "অন্যান্য (নিজের প্রশ্ন লিখুন)", secQOwnPh: "যেমন: আপনার প্রথম স্কুলের নাম কী?",
+    secAPh: "আপনার উত্তর লিখুন", secPw: "বর্তমান পাসওয়ার্ড",
+    secAHint: "উত্তরটা মনে রাখুন — পাসওয়ার্ড ভুলে গেলে এটাই রিকভারির একমাত্র উপায়। ছোট/বড় হাতের অক্ষর একই ধরা হয়।",
+    secQSet: "সেট করা আছে", secQNotSet: "সেট করা নেই — এখন সেট করে রাখুন, নাহলে পাসওয়ার্ড ভুলে গেলে রিকভার করা যাবে না।",
+    secQSaved: "সিকিউরিটি প্রশ্ন সেভ হয়েছে।", passReset: "পাসওয়ার্ড সেট হয়েছে — এখন আপনাকে লগইন করা হয়েছে।", secQNeeded: "সিকিউরিটি প্রশ্ন বেছে উত্তর দিন (কমপক্ষে ২ অক্ষর)।",
+    secQMissing: "এই অ্যাকাউন্টে সিকিউরিটি প্রশ্ন সেট করা নেই। লগইন করে প্রোফাইল থেকে সেট করুন, অথবা অ্যাডমিনের সাথে যোগাযোগ করুন।",
+    secQAdd: "সিকিউরিটি প্রশ্ন সেট করুন", secQPrompt: "পাসওয়ার্ড ভুলে গেলে রিকভার করতে সিকিউরিটি প্রশ্ন সেট করুন।",
+    setNow: "এখনই সেট করুন",
     home: "হোম", content: "কনটেন্ট", how: "কীভাবে কাজ করে", about: "আমাদের সম্পর্কে", contact: "যোগাযোগ",
     dash: "ড্যাশবোর্ড", login: "লগইন / সাইন আপ", profile: "প্রোফাইল", logout: "লগআউট", reg: "নতুন অ্যাকাউন্ট",
     slogan: "লেখা পড়ুন, ভিউ করুন, আয় করুন বিকাশে", sloganSub: "প্রতিদিন নতুন নতুন লেখা পড়ুন। প্রতিটি বৈধ ভিউ আপনার ওয়ালেটে জমা হবে, ১০ টাকা হলেই টাকা তুলতে পারবেন।",
@@ -40,6 +64,19 @@ const S = {
   },
   en: {
     menu: "Menu", openMenu: "Open menu", close: "Close", navLabel: "Navigation",
+    emailLbl: "Email", forgotLink: "Forgot your password?",
+    forgotTitle: "Recover your password", forgotSub: "Enter your account email, answer your security question and set a new password.",
+    backToLogin: "← Back to login", next: "Continue", verify: "Verify", resetPass: "Set password",
+    yourQuestion: "Your security question", yourAnswer: "Answer", newPass2: "Repeat the new password",
+    secQTitle: "Security question", secQLabel: "Choose a security question", secALabel: "Answer",
+    secQOwn: "Other (write your own question)", secQOwnPh: "e.g. What is the name of your first school?",
+    secAPh: "Type your answer", secPw: "Current password",
+    secAHint: "Remember this answer — it is the only way to recover your password. Upper/lower case and extra spaces are ignored.",
+    secQSet: "Set", secQNotSet: "Not set — add one now, otherwise a forgotten password cannot be recovered.",
+    secQSaved: "Security question saved.", passReset: "Password updated — you are now signed in.", secQNeeded: "Pick a security question and give an answer (2+ characters).",
+    secQMissing: "This account has no security question set. Log in and add one from your profile, or contact the admin.",
+    secQAdd: "Set security question", secQPrompt: "Add a security question so you can recover a forgotten password.",
+    setNow: "Set it now",
     home: "Home", content: "Content", how: "How it works", about: "About us", contact: "Contact",
     dash: "Dashboard", login: "Login / Sign up", profile: "Profile", logout: "Logout", reg: "New account",
     slogan: "Read articles, view them, earn in bKash", sloganSub: "Read fresh articles every day. Every valid view adds to your wallet — withdraw once you reach 10 Taka.",

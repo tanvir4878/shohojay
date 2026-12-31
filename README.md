@@ -28,7 +28,10 @@ public/            (index.html, admin.html, style.css, app.js, admin.js, seed.js
 - Passwords are hashed (PBKDF2-SHA256). Login sessions are HttpOnly cookies (30 days). 8 wrong logins lock that email for 15 minutes. Changing/resetting a password logs out old sessions.
 - A view counts only when the server confirms 8 seconds passed (signed ticket), one view per article per day. Every 200 views adds 0.15 BDT.
 - Withdrawals: min 10 BDT, needs a saved bKash number. Balance is deducted at request; Reject refunds; Approve means you sent the bKash payment manually.
-- Forgot password: there is no email service, so the visitor emails you and you set a new password in Admin > Users > "পাসওয়ার্ড".
+- Forgot password: **no email needed.** At sign-up every account also picks a security question and gives an answer. On the login dialog the visitor taps "পাসওয়ার্ড ভুলে গেছেন?", enters their email, the site shows their question, they answer it (5 wrong answers = 15 min lock) and then set a new password.
+- Answers are normalised (trim, collapse spaces, lowercase) and hashed with the same PBKDF2 as passwords — the answer is never stored or shown in plain text.
+- The reset ticket is short-lived (15 min) and single-use: it is tied to the current password hash, so it dies as soon as the password changes.
+- Accounts created **before** this feature have no question yet: they log in → Profile → "সিকিউরিটি প্রশ্ন" → set one (current password required). Until then the Admin > Users list shows ⚠️ and those visitors must still email you so you can set a password in Admin > Users > "পাসওয়ার্ড".
 - Sample articles: 10 are built in. Admin > Content > "১০টি নমুনা কনটেন্ট ডেটাবেসে লোড করুন" copies them to the database so you can edit/delete them.
 
 ## নতুন ফিচার (latest update)
@@ -36,6 +39,7 @@ public/            (index.html, admin.html, style.css, app.js, admin.js, seed.js
 - **কনটেন্ট ইমেজ ইউটিউব থাম্বনেইল সাইজ (1280 × 720)** — আপলোডের সময় স্বয়ংক্রিয়ভাবে 16:9 অনুপাতে কেটে সেভ হয়; সাইটের সব কার্ড/পোস্ট ছবিও 16:9।
 - **হিরো ব্যানারে ডেস্কটপ ও মোবাইলের জন্য আলাদা ছবি** — রেজোলিউশন হিন্ট সহ (ডেস্কটপ 1600 × 600, মোবাইল 800 × 600)। মোবাইলে স্বয়ংক্রিয়ভাবে মোবাইলের ছবি দেখায়।
 - **হিরো স্লাইডারে অ্যারো নেই** — প্রতি ৫ সেকেন্ডে স্বয়ংক্রিয় স্লাইড; ডট ও মোবাইলে সোয়াইপে স্লাইড বদলানো যায়।
+- **পাসওয়ার্ড রিকভারি (সিকিউরিটি প্রশ্ন)** — অ্যাকাউন্ট খোলার সময় একটি সিকিউরিটি প্রশ্ন বেছে উত্তর দিতে হয়; ইমেইল সার্ভিস ছাড়াই লগইন ডায়ালগের "পাসওয়ার্ড ভুলে গেছেন?" থেকে ইমেইল → প্রশ্নের উত্তর → নতুন পাসওয়ার্ড সেট করা যায় (উত্তর হ্যাশ করে রাখা হয়, ৫ বার ভুল হলে ১৫ মিনিট লক)। পুরনো অ্যাকাউন্টগুলো প্রোফাইল → "সিকিউরিটি প্রশ্ন" থেকে এখনই যোগ করে নিতে পারবে (বর্তমান পাসওয়ার্ড দিয়ে), ড্যাশবোর্ডে না থাকলে নোটিশ দেখায়।
 - **মোবাইল অ্যাপ স্টাইল UI** — নিচে ফিক্সড বটম নেভিগেশন বার (হোম / কনটেন্ট / ওয়ালেট / মেনু), আইকন ও ইউজার কার্ড সহ মসৃণ স্লাইডিং ড্রয়ার মেনু, ড্রয়ারের ভেতরে ভাষা সুইচ।
 - **সব সংখ্যা বাংলা ডিজিটে + সাধারণ বাংলা ফন্টে** — ব্যালেন্স, ভিউ, তারিখ, পেজ নম্বর সব জায়গায় (০১২৩৪৫৬৭৮৯) পরিষ্কারভাবে পড়া যায়; English মোডে স্বয়ংক্রিয়ভাবে 0-9 হয়।
 - **নতুন প্রোফাইল ও ড্যাশবোর্ড** — ই-কমার্স অ্যাপের মতো: কভার সহ প্রোফাইল হেডার, মিনি স্ট্যাট কার্ড, গ্রেডিয়েন্ট ওয়ালেট কার্ড, কুইক অ্যাকশন টাইল, আইকন সহ ভিউ স্ট্যাটস।
@@ -54,7 +58,7 @@ public/            (index.html, admin.html, style.css, app.js, admin.js, seed.js
 অ্যাডমিন প্যানেলে নতুন "হিরো ব্যানার" ট্যাব যোগ হয়েছে।
 
 ## মাইগ্রেশন (আগে থেকে চলা ডাটাবেস)
-যদি আপনার ডাটাবেস আগে থেকেই চলছে, তবে `schema.sql` চালানোর আগে `01-migrate.sql` ও `02-migrate.sql` চালিয়ে নিন (`avatar`, হিরো ব্যানারের `mobile_image` কলাম ও `uploads` টেবিল যোগ করবে)। নতুন ডাটাবেসে শুধু `schema.sql` চালালেই হবে।
+যদি আপনার ডাটাবেস আগে থেকেই চলছে, তবে `schema.sql` চালানোর আগে `01-migrate.sql`, `02-migrate.sql` ও `03-migrate.sql` চালিয়ে নিন (`avatar`, হিরো ব্যানারের `mobile_image`, সিকিউরিটি প্রশ্নের `sec_question`/`sec_answer` কলাম, `uploads` ও `reset_fails` টেবিল যোগ করবে)। নতুন ডাটাবেসে শুধু `schema.sql` চালালেই হবে।
 (Worker চালু হওয়ার সময় এই কলাম/টেবিল এমনিতেও যোগ করে নেয়, তাই মাইগ্রেশন ফাইল চালানো ঐচ্ছিক।)
 
 ## Backup
