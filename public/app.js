@@ -318,7 +318,8 @@ function heroHTML() {
       <div class="cta"><a class="btn or big" href="#/cat/all" data-link="content">${esc(T("start"))}</a><a class="btn ghost big" href="#/how" data-link="how">${esc(T("learn"))}</a></div></div>
       <div class="glass"><small>${esc(T("per200"))}</small><b>${tk(15)}</b>${prog(70)}<small class="num">${num(140)} / ${num(200)} ${esc(T("views"))} (উদাহরণ)</small></div></div>`;
   }
-  const slideBg = u => u ? `background-image:linear-gradient(rgba(8,22,40,.45),rgba(8,22,40,.62)),url('${esc(u)}')` : "";
+  // no dark overlay: the banner shows the uploaded image exactly as-is (clear, no black blur)
+  const slideBg = u => u ? `background-image:url('${esc(u)}')` : "";
   const slides = banners.map((b, i) => `<div class="slide ${i === 0 ? "on" : ""}">
       <div class="simg d" style="${slideBg(b.image)}"></div>
       <div class="simg m" style="${slideBg(b.mobile_image || b.image)}"></div>
