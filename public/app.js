@@ -310,6 +310,57 @@ function chipsHTML(active) {
   return `<div class="chips">` + all.map(c => `<a class="chip ${c === active ? "on" : ""}" href="#/cat/${encodeURIComponent(c)}" data-link="cat">${esc(c === "all" ? T("all") : cEn(c))}</a>`).join("") + `</div>`;
 }
 
+/* ---------------- animated how-to-earn steps ---------------- */
+const EARN_SCENES = {
+  account: `<svg viewBox="0 0 240 130" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+    <rect class="scene-shell" x="70" y="7" width="100" height="116" rx="18"/>
+    <rect class="scene-screen" x="80" y="17" width="80" height="94" rx="11"/>
+    <circle class="scene-avatar-bg" cx="120" cy="38" r="14"/>
+    <circle class="scene-avatar" cx="120" cy="34" r="5"/>
+    <path class="scene-avatar-body" d="M109 49c2-8 20-8 22 0"/>
+    <rect class="scene-field field-a" x="91" y="61" width="58" height="6" rx="3"/>
+    <rect class="scene-field field-b" x="91" y="74" width="45" height="6" rx="3"/>
+    <rect class="scene-field field-c" x="91" y="87" width="52" height="6" rx="3"/>
+    <circle class="scene-check-bg" cx="177" cy="99" r="14"/>
+    <path class="scene-check" d="m170 99 5 5 10-11"/>
+    <path class="scene-cursor" d="m164 73 3 15 4-6 7 2z"/>
+  </svg>`,
+  reading: `<svg viewBox="0 0 240 130" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+    <rect class="scene-shell" x="31" y="9" width="137" height="112" rx="13"/>
+    <rect class="scene-page-head" x="46" y="24" width="66" height="8" rx="4"/>
+    <rect class="scene-line line-a" x="46" y="43" width="103" height="5" rx="2.5"/>
+    <rect class="scene-line line-b" x="46" y="56" width="88" height="5" rx="2.5"/>
+    <rect class="scene-line line-c" x="46" y="69" width="98" height="5" rx="2.5"/>
+    <rect class="scene-line line-d" x="46" y="82" width="72" height="5" rx="2.5"/>
+    <rect class="scene-progress-bg" x="46" y="101" width="103" height="6" rx="3"/>
+    <rect class="scene-progress-fill" x="46" y="101" width="103" height="6" rx="3"/>
+    <circle class="scene-eye-bg" cx="194" cy="38" r="22"/>
+    <path class="scene-eye" d="M174 38s7-11 20-11 20 11 20 11-7 11-20 11-20-11-20-11z"/>
+    <circle class="scene-pupil" cx="194" cy="38" r="5"/>
+    <g class="scene-earn-coin"><circle class="scene-coin-bg" cx="194" cy="91" r="18"/><text class="scene-coin-text" x="194" y="98" text-anchor="middle">৳</text></g>
+  </svg>`,
+  withdraw: `<svg viewBox="0 0 240 130" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+    <rect class="scene-shell" x="24" y="27" width="82" height="76" rx="14"/>
+    <rect class="scene-wallet-slot" x="38" y="41" width="54" height="7" rx="3.5"/>
+    <text class="scene-wallet-text" x="65" y="84" text-anchor="middle">৳</text>
+    <path class="scene-arrow" d="M113 65h48m-12-12 12 12-12 12"/>
+    <rect class="scene-shell scene-phone-small" x="177" y="12" width="48" height="106" rx="13"/>
+    <rect class="scene-screen" x="184" y="23" width="34" height="82" rx="8"/>
+    <text class="scene-bkash-text" x="201" y="48" text-anchor="middle">bKash</text>
+    <circle class="scene-check-bg" cx="201" cy="80" r="14"/>
+    <path class="scene-check" d="m194 80 5 5 10-11"/>
+    <g class="scene-withdraw-coin"><circle class="scene-coin-bg" cx="113" cy="65" r="12"/><text class="scene-coin-text scene-coin-small" x="113" y="70" text-anchor="middle">৳</text></g>
+  </svg>`
+};
+function stepsHTML() {
+  const items = [[1, "step1t", "step1d", "account"], [2, "step2t", "step2d", "reading"], [3, "step3t", "step3d", "withdraw"]];
+  return `<div class="steps earn-steps">${items.map(([n, title, desc, scene], i) => `<div class="card step earn-step" style="--enter-delay:${i * .16}s;--cycle-delay:${i * 1.6}s">
+    <div class="step-head"><div class="n">${num(n)}</div></div>
+    <div class="step-scene scene-${scene}" aria-hidden="true">${EARN_SCENES[scene]}</div>
+    <b>${esc(T(title))}</b><p>${esc(T(desc))}</p>
+  </div>`).join("")}</div>`;
+}
+
 /* ---------------- home ---------------- */
 const prog = w => `<div class="prog" style="margin:10px 0"><i style="width:${Math.max(0, Math.min(100, w))}%"></i></div>`;
 function heroHTML() {
@@ -350,11 +401,7 @@ function renderHome() {
     ${heroHTML()}
     <div class="strip"><div><b>${tk(15)}</b><small>${esc(T("per200"))}</small></div><div><b>${tk(1000)}</b><small>${esc(T("minwd"))}</small></div><div><b>bKash</b><small>${esc(T("bkashPay"))}</small></div><div><b>${num(8)}s</b><small>${esc(T("read8"))}</small></div></div>
     <h2 class="sec" id="how">${esc(T("howTitle"))}</h2>
-    <div class="steps">
-      <div class="card step"><div class="n">${num(1)}</div><b>${esc(T("step1t"))}</b><p>${esc(T("step1d"))}</p></div>
-      <div class="card step"><div class="n">${num(2)}</div><b>${esc(T("step2t"))}</b><p>${esc(T("step2d"))}</p></div>
-      <div class="card step"><div class="n">${num(3)}</div><b>${esc(T("step3t"))}</b><p>${esc(T("step3d"))}</p></div>
-    </div>
+    ${stepsHTML()}
     <div class="secrow"><h2 class="sec">${esc(T("randomTitle"))}</h2><div class="tools"><input id="q" type="search" data-i18n-ph="searchPh" placeholder="${esc(T("searchPh"))}" aria-label="search"><div class="chips" id="chips">${chipsHTML("all")}</div></div></div>
     <div class="grid" id="posts">${slice.map(postCard).join("")}</div>
     ${pager(page, total)}
@@ -433,11 +480,7 @@ function notFound() {
 /* ---------------- how ---------------- */
 function renderHow() {
   $("view").innerHTML = `<div class="sechead"><a class="back" href="#/" data-link="home">‹ ${esc(T("backHome"))}</a><h1>${esc(T("howTitle"))}</h1></div>
-    <div class="steps">
-      <div class="card step"><div class="n">1</div><b>${esc(T("step1t"))}</b><p>${esc(T("step1d"))}</p></div>
-      <div class="card step"><div class="n">2</div><b>${esc(T("step2t"))}</b><p>${esc(T("step2d"))}</p></div>
-      <div class="card step"><div class="n">3</div><b>${esc(T("step3t"))}</b><p>${esc(T("step3d"))}</p></div>
-    </div>
+    ${stepsHTML()}
     <h2 class="sec">${esc(T("payment"))}</h2><div class="card pad info">• প্রতি ${BATCH_VIEWS}টি বৈধ ভিউতে ৳${RATE_PER_BATCH} যোগ হয়।<br>• ন্যূনতম উইথড্র ৳${MIN_WITHDRAW}।<br>• পেমেন্ট বিকাশ পার্সোনাল নম্বরে পাঠানো হয়।</div>`;
 }
 
