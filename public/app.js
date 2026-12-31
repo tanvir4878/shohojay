@@ -1,4 +1,4 @@
-import { MIN_AGE, RATE_PER_BATCH, BATCH_VIEWS, MIN_WITHDRAW, CONTACT_EMAIL, SOCIAL } from "./site-config.js";
+import { MIN_AGE, RATE_PER_BATCH, BATCH_VIEWS, MIN_WITHDRAW, PREMIUM_PRICE, PREMIUM_DAYS, CONTACT_EMAIL, SOCIAL } from "./site-config.js";
 import { SEED, art } from "./seed.js";
 import { CATS, catEn, catBn, SECQ, t } from "./i18n.js";
 
@@ -21,7 +21,7 @@ const PER_HOME = 10, PER_CAT = 20;
 let user = null, profile = null, posts = [], views = {}, pageViews = {}, banners = [];
 let lang = (document.documentElement.getAttribute("lang") || localStorage.getItem("sh_lang") || "bn");
 let theme = localStorage.getItem("sh_theme") || (document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
-let timer = null, openId = 0, capToken = "", chart = null, carouselTimer = null, homeRandom = [], booted = false;
+let timer = null, openId = 0, capToken = "", chart = null, carouselTimer = null, premiumTimer = null, homeRandom = [], booted = false;
 let forgotEmail = "", forgotTicket = "";
 const viewState = { homePage: 0, catName: "all", catPage: 0 };
 
@@ -32,6 +32,12 @@ async function api(path, o = {}) {
 function toast(t, k = "ok") { const d = document.createElement("div"); d.className = "toast " + k; d.textContent = t; $("toasts").append(d); setTimeout(() => d.remove(), 3600); }
 const T = k => t(k, lang);
 const cEn = c => (lang === "en" ? catEn(c) : c);
+const crownIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 4 4 5-7 5 7 4-4-2 11H5L3 7Z"/><path d="M5 21h14"/></svg>`;
+const freeIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>`;
+const planBadge = p => `<span class="plan-badge ${p.isPremium ? "premium" : "free"}">${p.isPremium ? crownIcon : freeIcon}<span>${esc(T(p.isPremium ? "premium" : "free"))}</span></span>`;
+const premiumDate = p => p.premiumExpires ? num(bdDay(new Date(p.premiumExpires))) : "-";
+const premiumPriceText = () => { const duration = lang === "bn" ? "১ বছর" : `${PREMIUM_DAYS / 365} year`; return `${tk(PREMIUM_PRICE * 100)} · ${duration}`; };
+const statusText = s => T(`status${s}`);
 
 /* ---------------- theme & language ---------------- */
 function applyTheme() {
@@ -171,9 +177,24 @@ const SRV = { bad_name: "পুরো নাম লিখুন।", bad_mobile:
   no_account: "এই ইমেইলে কোনো অ্যাকাউন্ট নেই।", no_question: "এই অ্যাকাউন্টে সিকিউরিটি প্রশ্ন সেট করা নেই।",
   bad_answer: "উত্তর মিলেনি। আবার চেষ্টা করুন।", bad_question: "সিকিউরিটি প্রশ্ন লিখুন (কমপক্ষে ৫ অক্ষর)।",
   bad_sec_answer: "উত্তর ২ থেকে ১২০ অক্ষরের মধ্যে হতে হবে।", reset_expired: "সময় শেষ হয়েছে, আবার শুরু করুন।" };
-const msgOf = c => SRV[c] || "কিছু একটা সমস্যা হয়েছে, আবার চেষ্টা করুন।";
+const msgOf = c => { const key = `err_${c}`, translated = T(key); return translated !== key ? translated : (SRV[c] || "কিছু একটা সমস্যা হয়েছে, আবার চেষ্টা করুন।"); };
+function schedulePremiumRefresh() {
+  clearTimeout(premiumTimer); premiumTimer = null;
+  if (!profile?.isPremium || !profile.premiumExpires) return;
+  const delay = Math.max(1000, Number(profile.premiumExpires) - Date.now());
+  // setTimeout has a ~24.8 day limit; refresh daily for longer subscriptions.
+  premiumTimer = setTimeout(async () => {
+    premiumTimer = null;
+    try {
+      const r = await api("/me"); profile = r.me;
+      if (location.hash === "#/profile" || location.hash === "#/dash") router(); else refreshUI();
+    } catch { }
+    schedulePremiumRefresh();
+  }, Math.min(delay, 86400000));
+}
 function setMe(me) { profile = me; user = me ? { email: me.email } : null; refreshUI(); }
 function refreshUI() {
+  schedulePremiumRefresh();
   $("loginBtn").classList.toggle("hide", !!user); $("profileBtn").classList.toggle("hide", !user); $("navDash").classList.toggle("hide", !user);
   if (user && profile) {
     $("profileBtn").innerHTML = '<svg class="uic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg><span class="pn">' + ((profile.name || user.email).split(" ")[0]) + '</span>'; $("profileBtn").dataset.dyn = "1";
@@ -506,8 +527,41 @@ async function readImage(file) {
     fr.onerror = rej; fr.readAsDataURL(file);
   });
 }
-function renderProfile() {
+function premiumPanelHTML(p, subscriptions) {
+  const pending = subscriptions.find(s => s.status === "Pending");
+  const rows = subscriptions.map(s => `<div class="sub-row"><div><b>${esc(s.transaction_id)}</b><small>${esc(s.bkash_number)} · ${esc((s.created_at || "").slice(0, 10))}</small></div><span class="num">${tk(s.amount)}</span><span class="st ${esc(s.status)}">${esc(statusText(s.status))}</span></div>`).join("");
+  return `<section class="card pad premium-panel">
+    <div class="premium-panel-head"><div><b class="cardtitle">${esc(T("premiumTitle"))}</b><p class="premium-price">${esc(premiumPriceText())}</p></div>${planBadge(p)}</div>
+    <ul class="premium-benefits"><li>${esc(T("premiumBenefitWithdraw"))}</li><li>${esc(T("premiumBenefitViews"))}</li><li>${esc(T("premiumBenefitBadge"))}</li></ul>
+    <p class="premium-status ${p.isPremium ? "on" : ""}">${p.isPremium ? `${esc(T("premiumActive"))} · ${esc(T("premiumExpiry"))}: <span class="num">${premiumDate(p)}</span>` : esc(T("freePlan"))}</p>
+    <details class="cpd premium-subscribe" open><summary>${esc(T(p.isPremium ? "renewPremium" : "subscribeNow"))}</summary>
+      <p class="hint">${esc(T("subscriptionNote"))}</p>
+      <form id="subForm">
+        <label for="subTrx">${esc(T("trxId"))}</label><input id="subTrx" name="transactionId" autocomplete="off" maxlength="100" required placeholder="bKash TrxID">
+        <label for="subAmount">${esc(T("amountTk"))}</label><input id="subAmount" name="amount" type="number" value="${PREMIUM_PRICE}" min="${PREMIUM_PRICE}" max="${PREMIUM_PRICE}" step="1" readonly>
+        <label for="subBkash">${esc(T("bkashNumber"))}</label><input id="subBkash" name="bkashNumber" inputmode="numeric" maxlength="11" required value="${esc(p.bkash || "")}" placeholder="01XXXXXXXXX">
+        <button class="btn or" type="submit" id="subGo" ${pending ? "disabled" : ""}>${esc(pending ? T("subscriptionPending") : T("submitSubscription"))}</button>
+        <div class="msg" id="subMsg"></div>
+      </form>
+    </details>
+    <div class="sub-history"><b class="cardtitle">${esc(T("subscriptionHistory"))}</b>${rows || `<p class="hint">${esc(T("noSubscriptions"))}</p>`}</div>
+  </section>`;
+}
+
+async function renderProfile() {
   if (!user) { openAuth("login"); return; }
+  let subscriptions = [];
+  try {
+    const meData = await api("/me");
+    if (!meData.me) { setMe(null); openAuth("login"); return; }
+    profile = meData.me;
+    const subData = await api("/subscription");
+    subscriptions = subData.rows || [];
+  } catch (e) {
+    if (e.status === 401) { setMe(null); openAuth("login"); return; }
+  }
+  if (!profile) return;
+  schedulePremiumRefresh();
   const p = profile;
   const av = p.avatar || "";
   const created = (p.created_at || "").slice(0, 10) || "-";
@@ -519,7 +573,7 @@ function renderProfile() {
       <div class="ph-main">
         ${avHTML("avatar ph-av")}
         <div class="ph-info">
-          <div class="ph-namerow"><h1>${esc(p.name || T("profile"))}</h1>${p.banned ? `<span class="ph-ban">${esc(T("banned"))}</span>` : ""}</div>
+          <div class="ph-namerow"><h1>${esc(p.name || T("profile"))}</h1>${planBadge(p)}${p.banned ? `<span class="ph-ban">${esc(T("banned"))}</span>` : ""}</div>
           <p class="ph-email num">${mailIcon}<span>${esc(p.email || "")}</span></p>
           <div class="ph-meta">
             <span class="ph-mi"><span class="flag" aria-hidden="true">🇧🇩</span>${esc(T("bangladesh"))}</span>
@@ -539,6 +593,9 @@ function renderProfile() {
     <div class="two">
       <div class="card pad">
         <b class="cardtitle">${esc(T("details"))}</b>
+        ${row(T("uniqueId"), esc(p.uniqueId || "-"))}
+        ${row(T("plan"), esc(p.isPremium ? T("premium") : T("free")))}
+        ${p.isPremium ? row(T("premiumExpiry"), premiumDate(p)) : ""}
         ${row(T("profile"), esc(p.name || "-"))}
         ${row("ইমেইল", esc(p.email))}
         ${row("মোবাইল", esc(p.mobile || "-"))}
@@ -571,9 +628,19 @@ function renderProfile() {
         </details>
         <div class="pactions"><button class="btn or" id="toDash">${esc(T("toDash"))}</button><button class="btn red" id="pLogout">${esc(T("logout"))}</button></div>
       </div>
-    </div>`;
+    </div>
+    ${premiumPanelHTML(p, subscriptions)}`;
   $("toDash").onclick = () => location.hash = "#/dash";
   $("pLogout").onclick = logout;
+  const subForm = $("subForm");
+  if (subForm) subForm.onsubmit = async e => {
+    e.preventDefault();
+    const m = $("subMsg"), btn = $("subGo"); m.className = "msg"; m.textContent = T("wait"); btn.disabled = true;
+    try {
+      await api("/subscription", { method: "POST", body: { transactionId: $("subTrx").value.trim(), amount: Number($("subAmount").value), bkashNumber: $("subBkash").value.trim() } });
+      toast(T("subscriptionPending")); await renderProfile();
+    } catch (e) { btn.disabled = false; m.className = "msg err"; m.textContent = msgOf(e.code); }
+  };
   $("avIn").onchange = async () => {
     const f = $("avIn").files[0]; if (!f) return; const m = $("avMsg"); m.className = "msg"; m.textContent = T("wait");
     try { const data = await readImage(f); const r = await api("/avatar", { method: "POST", body: { avatar: data } }); profile = r.me; renderProfile(); toast("ছবি সেভ হয়েছে"); }
@@ -605,12 +672,14 @@ function renderProfile() {
 async function renderDash() {
   if (!user) { openAuth("login"); return; }
   const [a, s] = await Promise.all([api("/me"), api("/stats")]); profile = a.me; if (!profile) return;
+  schedulePremiumRefresh();
   const av = profile.avatar;
   const avHTML = av ? `<img class="d-av" src="${esc(av)}" alt="">` : `<span class="d-av letter">${esc((profile.name || "?").trim()[0] || "?")}</span>`;
+  const premium = !!profile.isPremium;
   $("view").innerHTML = `
     <div class="dash-top">
       <div class="dt-l">${avHTML}<div><h1>${esc(T("welcome"))}, ${esc((profile.name || "বন্ধু").split(" ")[0])}!</h1><p class="sub">${esc(T("wallet"))} · <span class="num">${esc(profile.email || "")}</span></p></div></div>
-      <a class="btn ghost sm" href="#/profile" data-link="profile">${esc(T("profile"))}</a>
+      <div class="dash-actions">${planBadge(profile)}<a class="btn ghost sm" href="#/profile" data-link="profile">${esc(T("profile"))}</a></div>
     </div>
     <div class="walletx">
       <div class="wx-l">
@@ -634,7 +703,7 @@ async function renderDash() {
     </div>
     <div class="two" style="margin-top:16px">
       <div class="card pad"><b class="cardtitle">${esc(T("bkashNum"))}</b><label for="bk">১১ ডিজিটের পার্সোনাল নম্বর</label><input id="bk" inputmode="numeric" maxlength="11" placeholder="01XXXXXXXXX"><button class="btn" style="margin-top:10px" id="saveBk">${esc(T("save"))}</button><div class="msg" id="bkMsg"></div></div>
-      <div class="card pad" id="wdcard"><b class="cardtitle">${esc(T("withdraw"))}</b> <small>(ন্যূনতম ${tk(MIN_WITHDRAW * 100)})</small><label for="wAmt">${esc(T("amt"))}</label><input id="wAmt" type="number" min="10" step="0.01"><button class="btn or" style="margin-top:10px" id="wdBtn">${esc(T("wdReq"))}</button><div class="msg" id="wdMsg"></div></div>
+      <div class="card pad" id="wdcard"><b class="cardtitle">${esc(T("withdraw"))}</b> <small>${premium ? esc(T("premiumBenefitWithdraw")) : `(${esc(T("minwd"))}: ${tk(MIN_WITHDRAW * 100)})`}</small><label for="wAmt">${esc(T("amt"))}</label><input id="wAmt" type="number" min="${premium ? "0.01" : "10"}" step="0.01"><button class="btn or" style="margin-top:10px" id="wdBtn">${esc(T("wdReq"))}</button><div class="msg" id="wdMsg"></div></div>
     </div>
     <h2 class="sec">${esc(T("wdHist"))}</h2>
     <div class="card tbl"><table><thead><tr><th>${esc(T("date"))}</th><th>${esc(T("amount"))}</th><th>${esc(T("bkashNum"))}</th><th>${esc(T("status"))}</th></tr></thead><tbody id="wdBody"></tbody></table></div>`;

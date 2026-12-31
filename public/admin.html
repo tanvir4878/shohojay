@@ -12,7 +12,7 @@
   <button class="btn" style="margin-top:12px;width:100%" id="go">লগইন</button><div class="msg" id="gm"></div>
 </section>
 <section id="panel" class="hide">
-  <div class="tabs"><button class="btn" data-t="t1">ওভারভিউ</button><button class="btn ghost" data-t="t2">কনটেন্ট</button><button class="btn ghost" data-t="t3">উইথড্র</button><button class="btn ghost" data-t="t4">ইউজার</button><button class="btn ghost" data-t="t5">হিরো ব্যানার</button></div>
+  <div class="tabs"><button class="btn" data-t="t1">ওভারভিউ</button><button class="btn ghost" data-t="t2">কনটেন্ট</button><button class="btn ghost" data-t="t3">উইথড্র</button><button class="btn ghost" data-t="t4">ইউজার</button><button class="btn ghost" data-t="t5">হিরো ব্যানার</button><button class="btn ghost" data-t="t6">প্রিমিয়াম</button></div>
   <div id="t1" class="tab"><div class="stats" id="ov"></div></div>
   <div id="t2" class="tab hide">
     <div class="card pad"><b id="fTitle">নতুন কনটেন্ট</b>
@@ -34,7 +34,10 @@
     <h2>ডেটাবেসের কনটেন্ট</h2><div class="card tbl"><table><thead><tr><th>শিরোনাম</th><th>ক্যাটেগরি</th><th>ভিউ</th><th></th></tr></thead><tbody id="cB"></tbody></table></div>
   </div>
   <div id="t3" class="tab hide"><div class="card tbl"><table><thead><tr><th>তারিখ</th><th>ইউজার</th><th>বিকাশ</th><th>পরিমাণ</th><th>স্ট্যাটাস</th><th></th></tr></thead><tbody id="wB"></tbody></table></div></div>
-  <div id="t4" class="tab hide"><div class="card tbl"><table><thead><tr><th>নাম</th><th>ইমেইল</th><th>মোবাইল</th><th>বয়স</th><th>বিকাশ</th><th>ভিউ</th><th>ব্যালেন্স</th><th>অবস্থা</th><th></th></tr></thead><tbody id="uB"></tbody></table></div></div>
+  <div id="t4" class="tab hide">
+    <div class="tools admin-user-tools"><input id="userSearch" type="search" placeholder="নাম / ইমেইল / মোবাইল / Unique ID খুঁজুন" aria-label="ইউজার খুঁজুন"><select id="userPlanFilter" aria-label="প্ল্যান ফিল্টার"><option value="">সব প্ল্যান</option><option value="free">Free</option><option value="premium">Premium</option></select></div>
+    <div class="card tbl"><table><thead><tr><th>নাম</th><th>Unique ID</th><th>ইমেইল</th><th>মোবাইল</th><th>বয়স</th><th>বিকাশ</th><th>ভিউ</th><th>ব্যালেন্স</th><th>প্ল্যান</th><th>অবস্থা</th><th></th></tr></thead><tbody id="uB"></tbody></table></div>
+  </div>
   <div id="t5" class="tab hide">
     <div class="card pad"><b id="bTitle">নতুন হিরো ব্যানার</b>
       <label for="bS">সাবটাইটেল</label><input id="bS">
@@ -63,6 +66,10 @@
       <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center"><label style="font-weight:400"><input type="checkbox" id="bActive" checked> সক্রিয়</label><label style="font-weight:400">অবস্থান (সংখ্যা): <input id="bOrd" type="number" style="width:90px;display:inline-block" value="0"></label></div>
       <button class="btn" style="margin-top:12px" id="bSave">সেভ করুন</button> <button class="btn ghost hide" style="margin-top:12px" id="bCancel">বাতিল</button><div class="msg" id="bM"></div></div>
     <h2>ব্যানার তালিকা</h2><div class="card tbl"><table><thead><tr><th>ব্যানার</th><th>ইমেজ</th><th>অবস্থান</th><th>অবস্থা</th><th></th></tr></thead><tbody id="bB"></tbody></table></div>
+  </div>
+  <div id="t6" class="tab hide">
+    <div class="tools"><input id="subSearch" type="search" placeholder="Unique ID / মোবাইল / ইমেইল / Transaction ID খুঁজুন" aria-label="সাবস্ক্রিপশন খুঁজুন"><select id="subStatusFilter" aria-label="স্ট্যাটাস ফিল্টার"><option value="">সব স্ট্যাটাস</option><option value="Pending">Pending</option><option value="Approved">Approved</option><option value="Rejected">Rejected</option></select></div>
+    <div class="card tbl"><table><thead><tr><th>ইউজার</th><th>Unique ID</th><th>বিকাশ</th><th>Transaction ID</th><th>পরিমাণ</th><th>আবেদন</th><th>রিভিউ</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead><tbody id="sB"></tbody></table></div>
   </div>
 </section>
 </main>

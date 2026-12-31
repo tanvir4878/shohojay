@@ -2,7 +2,7 @@ import { SEED } from "./seed.js";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = p => ((p || 0) / 100).toFixed(2);
-let D = { users: [], posts: [], withdrawals: [], banners: [], totalViews: 0 }, editId = null, bannerEdit = null;
+let D = { users: [], posts: [], withdrawals: [], banners: [], subscriptions: [], totalViews: 0 }, editId = null, bannerEdit = null;
 
 async function api(path, o = {}) {
   const r = await fetch("/api" + path, { method: o.method || "GET", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: o.body ? JSON.stringify(o.body) : undefined });
@@ -27,17 +27,37 @@ $("out").onclick = async () => { await api("/admin/logout", { method: "POST" });
 
 function render() {
   const pend = D.withdrawals.filter(w => w.status === "Pending").reduce((s, w) => s + w.amount, 0);
-  $("ov").innerHTML = [["মোট ইউজার", D.users.length], ["মোট কনটেন্ট (ডেটাবেস)", D.posts.length], ["সাইটের মোট ভিউ", D.totalViews], ["পেন্ডিং উইথড্র", "৳ " + money(pend)]].map(([l, v]) => `<div class="card stat"><small>${l}</small><b>${v}</b></div>`).join("");
+  const pendingSubs = (D.subscriptions || []).filter(s => s.status === "Pending").length;
+  $("ov").innerHTML = [["মোট ইউজার", D.users.length], ["মোট কনটেন্ট (ডেটাবেস)", D.posts.length], ["সাইটের মোট ভিউ", D.totalViews], ["পেন্ডিং উইথড্র", "৳ " + money(pend)], ["পেন্ডিং প্রিমিয়াম", pendingSubs]].map(([l, v]) => `<div class="card stat"><small>${l}</small><b>${v}</b></div>`).join("");
   $("bB").innerHTML = (D.banners || []).map((b, i) => `<tr><td>ব্যানার ${i + 1}</td><td><div class="bthumbs">${b.image ? `<span class="bth"><img src="${esc(b.image)}" alt="ডেস্কটপ"><small>ডেস্কটপ</small></span>` : ""}${b.mobile_image ? `<span class="bth"><img src="${esc(b.mobile_image)}" alt="মোবাইল"><small>মোবাইল</small></span>` : ""}${!b.image && !b.mobile_image ? "—" : ""}</div></td><td>${b.ord || 0}</td><td>${b.active ? "সক্রিয়" : "বন্ধ"}</td><td><button class="btn sm" data-be="${esc(b.id)}">এডিট</button> <button class="btn sm red" data-bd="${esc(b.id)}">ডিলিট</button></td></tr>`).join("") || `<tr><td colspan="5">কোনো ব্যানার নেই।</td></tr>`;
   bind("be", id => { const b = (D.banners || []).find(x => x.id === id); bannerEdit = id; $("bS").value = b.subtitle || ""; bP.set(b.image || ""); bM.set(b.mobile_image || ""); $("bC").value = b.cta_label || ""; $("bL").value = b.cta_target || ""; $("bActive").checked = !!b.active; $("bOrd").value = b.ord || 0; $("bTitle").textContent = "ব্যানার এডিট"; $("bCancel").classList.remove("hide"); scrollTo(0, 0); });
   bind("bd", id => { if (confirm("এই ব্যানার ডিলিট করবেন?")) run(() => api("/admin/banner?id=" + encodeURIComponent(id), { method: "DELETE" })); });
   $("cB").innerHTML = D.posts.map(p => `<tr><td>${esc(p.title)}</td><td>${esc(p.category)}</td><td>${p.views}</td><td><button class="btn sm" data-e="${esc(p.id)}">এডিট</button> <button class="btn sm red" data-d="${esc(p.id)}">ডিলিট</button></td></tr>`).join("") || `<tr><td colspan="4">ডেটাবেসে কনটেন্ট নেই (নমুনা ১০টি সাইটে এমনিতেই দেখা যায়)।</td></tr>`;
   $("wB").innerHTML = D.withdrawals.map(w => `<tr><td>${esc((w.created_at || "").slice(0, 10))}</td><td>${esc(w.email)}</td><td>${esc(w.bkash)}</td><td>৳ ${money(w.amount)}</td><td><span class="st ${esc(w.status)}">${esc(w.status)}</span></td><td>${w.status === "Pending" ? `<button class="btn sm" data-a="${esc(w.id)}">Approve</button> <button class="btn sm red" data-r="${esc(w.id)}">Reject</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6">কোনো রিকোয়েস্ট নেই।</td></tr>`;
-  $("uB").innerHTML = D.users.map(u => `<tr><td>${esc(u.name || "-")}</td><td>${esc(u.email)}</td><td>${esc(u.mobile || "-")}</td><td>${u.age || "-"}</td><td>${esc(u.bkash || "-")}</td><td>${u.total_views}</td><td>৳ ${money(u.balance)}</td><td>${u.banned ? "Banned" : "Active"}${u.sec_question ? ' <span title="সিকিউরিটি প্রশ্ন সেট আছে">🔐</span>' : ' <span title="সিকিউরিটি প্রশ্ন নেই — পাসওয়ার্ড রিকভারি করা যাবে না">⚠️</span>'}</td><td><button class="btn sm" data-b="${esc(u.id)}">ব্যালেন্স</button> <button class="btn sm" data-pw="${esc(u.id)}">পাসওয়ার্ড</button> <button class="btn sm ${u.banned ? "" : "red"}" data-x="${esc(u.id)}">${u.banned ? "Unban" : "Ban"}</button></td></tr>`).join("");
+  renderUsers();
+  renderSubscriptions();
   bind("e", id => { const p = D.posts.find(x => x.id === id); editId = id; $("cT").value = p.title; $("cC").value = p.category; cP.set(p.image || ""); $("cD").value = p.content; $("fTitle").textContent = "কনটেন্ট এডিট"; $("cCancel").classList.remove("hide"); scrollTo(0, 0); });
   bind("d", id => { if (confirm("এই কনটেন্ট ডিলিট করবেন?")) run(() => api("/admin/post?id=" + encodeURIComponent(id), { method: "DELETE" })); });
   bind("a", id => run(() => api("/admin/withdraw", { method: "POST", body: { id, action: "approve" } })));
   bind("r", id => { if (confirm("রিজেক্ট করলে টাকা ইউজারের ওয়ালেটে ফেরত যাবে। নিশ্চিত?")) run(() => api("/admin/withdraw", { method: "POST", body: { id, action: "reject" } })); });
+}
+
+function renderUsers() {
+  const q = ($("userSearch").value || "").trim().toLowerCase();
+  const plan = $("userPlanFilter").value;
+  const users = D.users.filter(u => {
+    if (plan && (u.plan || "free") !== plan) return false;
+    if (!q) return true;
+    return [u.name, u.email, u.mobile, u.unique_id, u.id].filter(Boolean).join(" ").toLowerCase().includes(q);
+  });
+  $("uB").innerHTML = users.map(u => {
+    const premium = u.plan === "premium" && Number(u.premium_expires || 0) > Date.now();
+    const planButtons = premium
+      ? `<button class="btn sm" data-plan="premium">Renew +1y</button> <button class="btn sm red" data-plan="free">Make free</button> `
+      : `<button class="btn sm" data-plan="premium">Make premium</button> `;
+    return `<tr><td>${esc(u.name || "-")}</td><td class="num">${esc(u.unique_id || "-")}</td><td>${esc(u.email)}</td><td class="num">${esc(u.mobile || "-")}</td><td>${u.age || "-"}</td><td class="num">${esc(u.bkash || "-")}</td><td>${u.total_views}</td><td>৳ ${money(u.balance)}</td><td>${premium ? "👑 Premium" : "Free"}${premium ? `<br><small>${esc(new Date(Number(u.premium_expires) + 6 * 36e5).toISOString().slice(0, 10))}</small>` : ""}</td><td>${u.banned ? "Banned" : "Active"}${u.sec_question ? ' <span title="সিকিউরিটি প্রশ্ন সেট আছে">🔐</span>' : ' <span title="সিকিউরিটি প্রশ্ন নেই — পাসওয়ার্ড রিকভারি করা যাবে না">⚠️</span>'}</td><td>${planButtons}<button class="btn sm" data-b="${esc(u.id)}">ব্যালেন্স</button> <button class="btn sm" data-pw="${esc(u.id)}">পাসওয়ার্ড</button> <button class="btn sm ${u.banned ? "" : "red"}" data-x="${esc(u.id)}">${u.banned ? "Unban" : "Ban"}</button></td></tr>`;
+  }).join("") || `<tr><td colspan="11">কোনো ইউজার পাওয়া যায়নি।</td></tr>`;
+  // Rebind the existing edit controls after filtering changes the rows.
   bind("b", id => {
     const u = D.users.find(x => x.id === id), v = prompt(`নতুন ব্যালেন্স টাকায় (বর্তমান ${money(u.balance)}):`, money(u.balance));
     if (v === null) return; const n = parseFloat(v); if (isNaN(n) || n < 0) return alert("সঠিক সংখ্যা দিন।");
@@ -48,8 +68,31 @@ function render() {
     if (v) run(() => api("/admin/user", { method: "POST", body: { id, password: v } }));
   });
   bind("x", id => { const u = D.users.find(x => x.id === id); run(() => api("/admin/user", { method: "POST", body: { id, banned: !u.banned } })); });
+  bind("plan", (id, button) => {
+    const plan = button.dataset.plan;
+    if (plan === "free" && !confirm("এই ইউজারের প্রিমিয়াম সুবিধা বন্ধ করবেন?")) return;
+    run(() => api("/admin/user", { method: "POST", body: { id, plan } }));
+  });
 }
-function bind(k, fn) { document.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = () => fn(b.dataset[k])); }
+
+function renderSubscriptions() {
+  const q = ($("subSearch").value || "").trim().toLowerCase();
+  const status = $("subStatusFilter").value;
+  const rows = (D.subscriptions || []).filter(s => {
+    if (status && s.status !== status) return false;
+    if (!q) return true;
+    return [s.user_name, s.email, s.user_mobile, s.unique_id, s.bkash_number, s.transaction_id].filter(Boolean).join(" ").toLowerCase().includes(q);
+  });
+  $("sB").innerHTML = rows.map(s => `<tr><td><b>${esc(s.user_name || s.email)}</b><br><small>${esc(s.email)}<br><span class="num">${esc(s.user_mobile || "-")}</span></small></td><td class="num">${esc(s.unique_id || "-")}</td><td class="num">${esc(s.bkash_number)}</td><td>${esc(s.transaction_id)}</td><td>৳ ${money(s.amount)}</td><td>${esc((s.created_at || "").slice(0, 10))}<br><small>${esc(s.duration_days || 365)} দিন</small></td><td>${esc((s.reviewed_at || "-").slice(0, 10))}</td><td><span class="st ${esc(s.status)}">${esc(s.status)}</span></td><td>${s.status === "Pending" ? `<button class="btn sm" data-sa="${esc(s.id)}">Approve</button> <button class="btn sm red" data-sr="${esc(s.id)}">Reject</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="9">কোনো সাবস্ক্রিপশন আবেদন নেই।</td></tr>`;
+  bind("sa", id => run(() => api("/admin/subscription", { method: "POST", body: { id, action: "approve" } })));
+  bind("sr", id => { if (confirm("এই পেমেন্ট আবেদন রিজেক্ট করবেন?")) run(() => api("/admin/subscription", { method: "POST", body: { id, action: "reject" } })); });
+}
+$("userSearch").oninput = renderUsers;
+$("userPlanFilter").onchange = renderUsers;
+$("subSearch").oninput = renderSubscriptions;
+$("subStatusFilter").onchange = renderSubscriptions;
+
+function bind(k, fn) { document.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = () => fn(b.dataset[k], b)); }
 
 function resetForm() { editId = null; ["cT", "cD"].forEach(i => $(i).value = ""); cP.clear(); $("fTitle").textContent = "নতুন কনটেন্ট"; $("cCancel").classList.add("hide"); }
 $("cCancel").onclick = resetForm;

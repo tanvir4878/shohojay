@@ -1,4 +1,5 @@
 // i18n: UI strings in Bangla (bn) and English (en). Content (posts) stays as authored.
+import { MIN_WITHDRAW } from "./site-config.js";
 export const CATS = [
   { bn: "টেকনোলজি", en: "Technology" },
   { bn: "স্বাস্থ্য ও লাইফস্টাইল", en: "Health & Lifestyle" },
@@ -61,7 +62,29 @@ const S = {
     wallet: "ওয়ালেট", quickAct: "কুইক অ্যাকশন", memberSince: "সদস্য হয়েছেন", acctSet: "অ্যাকাউন্ট সেটিংস", approx: "প্রায়",
     photoSaved: "ছবি সেভ হয়েছে।", wdNone: "এখনো কোনো উইথড্র নেই।",
     light: "লাইট", dark: "ডার্ক", bnName: "বাংলা", enName: "English",
-    bangladesh: "বাংলাদেশ", age: "বয়স"
+    bangladesh: "বাংলাদেশ", age: "বয়স",
+    free: "ফ্রি", premium: "প্রিমিয়াম", uniqueId: "ইউনিক ID", plan: "প্ল্যান",
+    premiumTitle: "প্রিমিয়াম সাবস্ক্রিপশন",
+    premiumBenefitWithdraw: "যেকোনো সময়ে উইথড্র — ন্যূনতম পরিমাণ নেই",
+    premiumBenefitViews: "একই কনটেন্টের ভিউ সীমাহীনভাবে গণনা হবে",
+    premiumBenefitBadge: "ক্রাউন ব্যাজ ও প্রিমিয়াম প্রোফাইল",
+    premiumActive: "প্রিমিয়াম সক্রিয়", premiumExpiry: "মেয়াদ শেষ", freePlan: "আপনি ফ্রি প্ল্যানে আছেন",
+    renewPremium: "প্রিমিয়াম রিনিউ করুন", subscribeNow: "প্রিমিয়াম কিনুন",
+    subscriptionNote: "পেমেন্ট তথ্য সাবমিট করুন। অ্যাডমিন অনুমোদন করলে ১ বছরের জন্য প্রিমিয়াম সুবিধা সক্রিয় হবে।",
+    trxId: "বিকাশ Transaction ID", amountTk: "পরিমাণ (টাকা)", bkashNumber: "বিকাশ নম্বর",
+    submitSubscription: "অ্যাডমিন রিভিউয়ের জন্য সাবমিট করুন", subscriptionPending: "পেন্ডিং — অ্যাডমিনের অনুমোদনের অপেক্ষায়",
+    subscriptionHistory: "সাবস্ক্রিপশন ইতিহাস", noSubscriptions: "এখনো কোনো সাবস্ক্রিপশন আবেদন নেই।",
+    statusPending: "পেন্ডিং", statusApproved: "অনুমোদিত", statusRejected: "বাতিল",
+    err_bad_transaction: "সঠিক বিকাশ Transaction ID দিন।",
+    err_bad_subscription_amount: "প্রিমিয়ামের জন্য পরিমাণ ৬৫০ টাকা হতে হবে।",
+    err_subscription_pending: "আগের আবেদনটি এখনো পেন্ডিং আছে।",
+    err_transaction_used: "এই Transaction ID আগে ব্যবহার হয়েছে।",
+    err_subscription_not_pending: "এই আবেদনটি ইতিমধ্যে রিভিউ হয়েছে।",
+    err_bad_amount: "সঠিক পরিমাণ দিন।",
+    err_bad_bkash: "১১ ডিজিটের সঠিক বিকাশ নম্বর দিন।",
+    err_no_bkash: "আগে বিকাশ নম্বর সেভ করুন।",
+    err_min_amount: `ন্যূনতম উইথড্র ${MIN_WITHDRAW} টাকা।`,
+    err_low_balance: "ব্যালেন্স যথেষ্ট নয়।"
   },
   en: {
     menu: "Menu", openMenu: "Open menu", close: "Close", navLabel: "Navigation",
@@ -103,7 +126,29 @@ const S = {
     wallet: "Wallet", quickAct: "Quick actions", memberSince: "Member since", acctSet: "Account settings", approx: "approx.",
     photoSaved: "Photo saved.", wdNone: "No withdrawals yet.",
     light: "Light", dark: "Dark", bnName: "বাংলা", enName: "English",
-    bangladesh: "Bangladesh", age: "Age"
+    bangladesh: "Bangladesh", age: "Age",
+    free: "Free", premium: "Premium", uniqueId: "Unique ID", plan: "Plan",
+    premiumTitle: "Premium subscription",
+    premiumBenefitWithdraw: "Withdraw anytime — no minimum amount",
+    premiumBenefitViews: "Unlimited views of the same content",
+    premiumBenefitBadge: "Crown badge and premium profile",
+    premiumActive: "Premium is active", premiumExpiry: "Valid until", freePlan: "You are on the Free plan",
+    renewPremium: "Renew Premium", subscribeNow: "Buy Premium",
+    subscriptionNote: "Submit your payment details. Premium benefits will start for 1 year after admin approval.",
+    trxId: "bKash Transaction ID", amountTk: "Amount (Tk)", bkashNumber: "bKash Number",
+    submitSubscription: "Submit for admin review", subscriptionPending: "Pending — waiting for admin approval",
+    subscriptionHistory: "Subscription history", noSubscriptions: "No subscription requests yet.",
+    statusPending: "Pending", statusApproved: "Approved", statusRejected: "Rejected",
+    err_bad_transaction: "Enter a valid bKash Transaction ID.",
+    err_bad_subscription_amount: "The Premium price must be 650 Tk.",
+    err_subscription_pending: "Your previous request is still pending.",
+    err_transaction_used: "This Transaction ID has already been used.",
+    err_subscription_not_pending: "This request has already been reviewed.",
+    err_bad_amount: "Enter a valid amount.",
+    err_bad_bkash: "Enter a valid 11-digit bKash number.",
+    err_no_bkash: "Save a bKash number first.",
+    err_min_amount: `Minimum withdrawal is ${MIN_WITHDRAW} Tk.`,
+    err_low_balance: "Insufficient balance."
   }
 };
 export const STR = S;
