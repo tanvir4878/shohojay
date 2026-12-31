@@ -37,7 +37,6 @@
   <div id="t4" class="tab hide"><div class="card tbl"><table><thead><tr><th>নাম</th><th>ইমেইল</th><th>মোবাইল</th><th>বয়স</th><th>বিকাশ</th><th>ভিউ</th><th>ব্যালেন্স</th><th>অবস্থা</th><th></th></tr></thead><tbody id="uB"></tbody></table></div></div>
   <div id="t5" class="tab hide">
     <div class="card pad"><b id="bTitle">নতুন হিরো ব্যানার</b>
-      <label for="bT">শিরোনাম</label><input id="bT">
       <label for="bS">সাবটাইটেল</label><input id="bS">
       <label>ডেস্কটপের জন্য ইমেজ <span class="hint-inline">প্রস্তাবিত রেজোলিউশন 1600 × 600</span></label>
       <div class="imgup">
@@ -49,12 +48,12 @@
         <div class="upl-prev hide" id="bUpPrevW"><img id="bUpPrev" alt="প্রিভিউ"><button type="button" class="btn sm red" id="bUpDel">সরান</button></div>
       </div>
       <div class="hint">কম্পিউটার/ল্যাপটপে এই ছবিটি স্লাইডারে দেখাবে। ছবি না দিলে গাঢ় লাল ব্যাকগ্রাউন্ড দেখাবে।</div>
-      <label>মোবাইলের জন্য আলাদা ইমেজ <span class="hint-inline">প্রস্তাবিত রেজোলিউশন 800 × 600</span></label>
+      <label>মোবাইলের জন্য আলাদা ইমেজ <span class="hint-inline">ইউটিউব থাম্বনেইল সাইজ (1280 × 720)</span></label>
       <div class="imgup">
         <input id="bMImgFile" type="file" accept="image/*" hidden>
         <button type="button" class="upl-box" id="bMUpBox">
           <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>
-          <span>মোবাইল ইমেজ আপলোড করুন</span><small>800 × 600</small>
+          <span>মোবাইল ইমেজ আপলোড করুন</span><small>1280 × 720 (16:9)</small>
         </button>
         <div class="upl-prev hide" id="bMUpPrevW"><img id="bMUpPrev" alt="প্রিভিউ"><button type="button" class="btn sm red" id="bMUpDel">সরান</button></div>
       </div>
@@ -63,7 +62,7 @@
       <label for="bL">বাটন ক্লিকে যাবে (যেমন #/cat/টেকনোলজি বা https://...)</label><input id="bL">
       <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center"><label style="font-weight:400"><input type="checkbox" id="bActive" checked> সক্রিয়</label><label style="font-weight:400">অবস্থান (সংখ্যা): <input id="bOrd" type="number" style="width:90px;display:inline-block" value="0"></label></div>
       <button class="btn" style="margin-top:12px" id="bSave">সেভ করুন</button> <button class="btn ghost hide" style="margin-top:12px" id="bCancel">বাতিল</button><div class="msg" id="bM"></div></div>
-    <h2>ব্যানার তালিকা</h2><div class="card tbl"><table><thead><tr><th>শিরোনাম</th><th>ইমেজ</th><th>অবস্থান</th><th>অবস্থা</th><th></th></tr></thead><tbody id="bB"></tbody></table></div>
+    <h2>ব্যানার তালিকা</h2><div class="card tbl"><table><thead><tr><th>ব্যানার</th><th>ইমেজ</th><th>অবস্থান</th><th>অবস্থা</th><th></th></tr></thead><tbody id="bB"></tbody></table></div>
   </div>
 </section>
 </main>

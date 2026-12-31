@@ -28,8 +28,8 @@ $("out").onclick = async () => { await api("/admin/logout", { method: "POST" });
 function render() {
   const pend = D.withdrawals.filter(w => w.status === "Pending").reduce((s, w) => s + w.amount, 0);
   $("ov").innerHTML = [["মোট ইউজার", D.users.length], ["মোট কনটেন্ট (ডেটাবেস)", D.posts.length], ["সাইটের মোট ভিউ", D.totalViews], ["পেন্ডিং উইথড্র", "৳ " + money(pend)]].map(([l, v]) => `<div class="card stat"><small>${l}</small><b>${v}</b></div>`).join("");
-  $("bB").innerHTML = (D.banners || []).map(b => `<tr><td>${esc(b.title)}</td><td><div class="bthumbs">${b.image ? `<span class="bth"><img src="${esc(b.image)}" alt="ডেস্কটপ"><small>ডেস্কটপ</small></span>` : ""}${b.mobile_image ? `<span class="bth"><img src="${esc(b.mobile_image)}" alt="মোবাইল"><small>মোবাইল</small></span>` : ""}${!b.image && !b.mobile_image ? "—" : ""}</div></td><td>${b.ord || 0}</td><td>${b.active ? "সক্রিয়" : "বন্ধ"}</td><td><button class="btn sm" data-be="${esc(b.id)}">এডিট</button> <button class="btn sm red" data-bd="${esc(b.id)}">ডিলিট</button></td></tr>`).join("") || `<tr><td colspan="5">কোনো ব্যানার নেই।</td></tr>`;
-  bind("be", id => { const b = (D.banners || []).find(x => x.id === id); bannerEdit = id; $("bT").value = b.title; $("bS").value = b.subtitle || ""; bP.set(b.image || ""); bM.set(b.mobile_image || ""); $("bC").value = b.cta_label || ""; $("bL").value = b.cta_target || ""; $("bActive").checked = !!b.active; $("bOrd").value = b.ord || 0; $("bTitle").textContent = "ব্যানার এডিট"; $("bCancel").classList.remove("hide"); scrollTo(0, 0); });
+  $("bB").innerHTML = (D.banners || []).map((b, i) => `<tr><td>ব্যানার ${i + 1}</td><td><div class="bthumbs">${b.image ? `<span class="bth"><img src="${esc(b.image)}" alt="ডেস্কটপ"><small>ডেস্কটপ</small></span>` : ""}${b.mobile_image ? `<span class="bth"><img src="${esc(b.mobile_image)}" alt="মোবাইল"><small>মোবাইল</small></span>` : ""}${!b.image && !b.mobile_image ? "—" : ""}</div></td><td>${b.ord || 0}</td><td>${b.active ? "সক্রিয়" : "বন্ধ"}</td><td><button class="btn sm" data-be="${esc(b.id)}">এডিট</button> <button class="btn sm red" data-bd="${esc(b.id)}">ডিলিট</button></td></tr>`).join("") || `<tr><td colspan="5">কোনো ব্যানার নেই।</td></tr>`;
+  bind("be", id => { const b = (D.banners || []).find(x => x.id === id); bannerEdit = id; $("bS").value = b.subtitle || ""; bP.set(b.image || ""); bM.set(b.mobile_image || ""); $("bC").value = b.cta_label || ""; $("bL").value = b.cta_target || ""; $("bActive").checked = !!b.active; $("bOrd").value = b.ord || 0; $("bTitle").textContent = "ব্যানার এডিট"; $("bCancel").classList.remove("hide"); scrollTo(0, 0); });
   bind("bd", id => { if (confirm("এই ব্যানার ডিলিট করবেন?")) run(() => api("/admin/banner?id=" + encodeURIComponent(id), { method: "DELETE" })); });
   $("cB").innerHTML = D.posts.map(p => `<tr><td>${esc(p.title)}</td><td>${esc(p.category)}</td><td>${p.views}</td><td><button class="btn sm" data-e="${esc(p.id)}">এডিট</button> <button class="btn sm red" data-d="${esc(p.id)}">ডিলিট</button></td></tr>`).join("") || `<tr><td colspan="4">ডেটাবেসে কনটেন্ট নেই (নমুনা ১০টি সাইটে এমনিতেই দেখা যায়)।</td></tr>`;
   $("wB").innerHTML = D.withdrawals.map(w => `<tr><td>${esc((w.created_at || "").slice(0, 10))}</td><td>${esc(w.email)}</td><td>${esc(w.bkash)}</td><td>৳ ${money(w.amount)}</td><td><span class="st ${esc(w.status)}">${esc(w.status)}</span></td><td>${w.status === "Pending" ? `<button class="btn sm" data-a="${esc(w.id)}">Approve</button> <button class="btn sm red" data-r="${esc(w.id)}">Reject</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6">কোনো রিকোয়েস্ট নেই।</td></tr>`;
@@ -98,19 +98,18 @@ function makePicker(f, box, prevW, prev, del, tw, th) {
 }
 const cP = makePicker("cImgFile", "cUpBox", "cUpPrevW", "cUpPrev", "cUpDel", 1280, 720);      // content: YouTube thumbnail size
 const bP = makePicker("bImgFile", "bUpBox", "bUpPrevW", "bUpPrev", "bUpDel", 1600, 600);      // banner desktop
-const bM = makePicker("bMImgFile", "bMUpBox", "bMUpPrevW", "bMUpPrev", "bMUpDel", 800, 600);  // banner mobile
+const bM = makePicker("bMImgFile", "bMUpBox", "bMUpPrevW", "bMUpPrev", "bMUpDel", 1280, 720);  // banner mobile: YouTube thumbnail size
 $("cSave").onclick = async () => {
   const body = { id: editId, title: $("cT").value.trim(), category: $("cC").value, image: cP.get(), content: $("cD").value.trim() }, m = $("cM");
   if (!body.title || !body.content) { m.className = "msg err"; m.textContent = "শিরোনাম ও বিবরণ দিন।"; return; }
   try { await api("/admin/post", { method: "POST", body }); m.className = "msg ok"; m.textContent = "সেভ হয়েছে।"; resetForm(); await loadAll(); }
   catch (e) { m.className = "msg err"; m.textContent = "সেভ করা যায়নি।"; }
 };
-function resetBanner() { bannerEdit = null; ["bT", "bS", "bC", "bL"].forEach(i => $(i).value = ""); bP.clear(); bM.clear(); $("bActive").checked = true; $("bOrd").value = 0; $("bTitle").textContent = "নতুন হিরো ব্যানার"; $("bCancel").classList.add("hide"); }
+function resetBanner() { bannerEdit = null; ["bS", "bC", "bL"].forEach(i => $(i).value = ""); bP.clear(); bM.clear(); $("bActive").checked = true; $("bOrd").value = 0; $("bTitle").textContent = "নতুন হিরো ব্যানার"; $("bCancel").classList.add("hide"); }
 $("bCancel").onclick = resetBanner;
 $("bSave").onclick = async () => {
   const m = $("bM");
-  if (!$("bT").value.trim()) { m.className = "msg err"; m.textContent = "শিরোনাম দিন।"; return; }
-  const body = { id: bannerEdit, title: $("bT").value.trim(), subtitle: $("bS").value.trim(), image: bP.get(), mobile_image: bM.get(), cta_label: $("bC").value.trim(), cta_target: $("bL").value.trim(), active: $("bActive").checked ? 1 : 0, ord: parseInt($("bOrd").value, 10) || 0 };
+  const body = { id: bannerEdit, subtitle: $("bS").value.trim(), image: bP.get(), mobile_image: bM.get(), cta_label: $("bC").value.trim(), cta_target: $("bL").value.trim(), active: $("bActive").checked ? 1 : 0, ord: parseInt($("bOrd").value, 10) || 0 };
   try { await api("/admin/banner", { method: "POST", body }); m.className = "msg ok"; m.textContent = "সেভ হয়েছে।"; resetBanner(); await loadAll(); }
   catch (e) { m.className = "msg err"; m.textContent = "সেভ করা যায়নি।"; }
 };

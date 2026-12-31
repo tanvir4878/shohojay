@@ -322,7 +322,7 @@ function heroHTML() {
   const slides = banners.map((b, i) => `<div class="slide ${i === 0 ? "on" : ""}">
       <div class="simg d" style="${slideBg(b.image)}"></div>
       <div class="simg m" style="${slideBg(b.mobile_image || b.image)}"></div>
-      <div class="inner"><h1>${esc(b.title)}</h1>${b.subtitle ? `<p>${esc(b.subtitle)}</p>` : ""}${b.cta_label ? `<a class="btn or big" href="${esc(b.cta_target || "#/cat/all")}" ${b.cta_target && /^https?:/.test(b.cta_target) ? 'target="_blank" rel="noopener"' : ""}>${esc(b.cta_label)}</a>` : ""}</div></div>`).join("");
+      ${(b.subtitle || b.cta_label) ? `<div class="inner">${b.subtitle ? `<p>${esc(b.subtitle)}</p>` : ""}${b.cta_label ? `<a class="btn or big" href="${esc(b.cta_target || "#/cat/all")}" ${b.cta_target && /^https?:/.test(b.cta_target) ? 'target="_blank" rel="noopener"' : ""}>${esc(b.cta_label)}</a>` : ""}</div>` : ""}</div>`).join("");
   const dots = banners.map((_, i) => `<button data-dot="${i}" class="${i === 0 ? "on" : ""}" aria-label="slide ${num(i + 1)}"></button>`).join("");
   return `<div class="hero carousel" id="carousel" data-count="${banners.length}" data-idx="0" data-auto="1">${slides}
     <div class="dots" id="dots">${dots}</div></div>`;
