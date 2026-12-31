@@ -328,8 +328,8 @@ async function adminApi(req, env, path, m, body, url) {
   }
   if (path === "/admin/post" && m === "DELETE") { await db.prepare("DELETE FROM posts WHERE id=?").bind(url.searchParams.get("id") || "").run(); return json({ ok: true }); }
   if (path === "/admin/banner" && m === "POST") {
+    // banners are image-only now (no headline), so the title column is left empty
     const t = String(body.title || "").trim(), sub = String(body.subtitle || "").trim(), im = String(body.image || "").trim(), mim = String(body.mobile_image || "").trim(), cta = String(body.cta_label || "").trim(), tgt = String(body.cta_target || "").trim();
-    if (!t) fail(400, "missing");
     const okImg = u => !u || /^(https?:\/\/|\/api\/asset\/|data:image\/)/.test(u);
     if (!okImg(im) || !okImg(mim)) fail(400, "bad_image");
     const ord = parseInt(body.ord, 10) || 0, active = body.active ? 1 : 0;
