@@ -1,6 +1,6 @@
 import { MIN_AGE, RATE_PER_BATCH, BATCH_VIEWS, MIN_WITHDRAW, CONTACT_EMAIL, SOCIAL } from "./site-config.js";
 import { SEED, art } from "./seed.js";
-import { CATS, catEn, catBn, t } from "./i18n.js";
+import { CATS, catEn, catBn, SECQ, t } from "./i18n.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -19,6 +19,7 @@ let user = null, profile = null, posts = [], views = {}, pageViews = {}, banners
 let lang = (document.documentElement.getAttribute("lang") || localStorage.getItem("sh_lang") || "bn");
 let theme = localStorage.getItem("sh_theme") || (document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
 let timer = null, openId = 0, capToken = "", chart = null, carouselTimer = null, homeRandom = [], booted = false;
+let forgotEmail = "", forgotTicket = "";
 const viewState = { homePage: 0, catName: "all", catPage: 0 };
 
 async function api(path, o = {}) {
@@ -42,10 +43,34 @@ function applyLang() {
   document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = T(el.dataset.i18nPh); });
   document.querySelectorAll("[data-i18n-aria]").forEach(el => { el.setAttribute("aria-label", T(el.dataset.i18nAria)); });
   updateLangSwitch();
+  fillSecQSelect("rSecQSel");
+  fillSecQSelect("sqSel");
   refreshUI();
   if (booted) router(); // re-render the current page so dynamic text/digits switch language too
 }
 function updateLangSwitch() { document.querySelectorAll(".langswitch .ls").forEach(b => b.classList.toggle("on", b.dataset.lang === lang)); }
+
+/* ---------------- security question (password recovery) ---------------- */
+// option values are indexes into SECQ (plus "__own"), so switching the language re-labels
+// the list without losing what the visitor picked
+function fillSecQSelect(selId, preset) {
+  const sel = $(selId); if (!sel) return;
+  const idx = preset ? SECQ.findIndex(q => q.bn === preset || q.en === preset) : -1;
+  const prev = sel.value || (idx >= 0 ? String(idx) : "");
+  sel.innerHTML = SECQ.map((q, i) => `<option value="${i}">${esc(lang === "en" ? q.en : q.bn)}</option>`).join("")
+    + `<option value="__own">${esc(T("secQOwn"))}</option>`;
+  sel.value = [...sel.options].some(o => o.value === prev) ? prev : "0";
+}
+function secQValue(selId, ownId) {
+  const sel = $(selId); if (!sel) return "";
+  if (sel.value === "__own") { const own = $(ownId); return own ? own.value.trim() : ""; }
+  const q = SECQ[+sel.value]; return q ? (lang === "en" ? q.en : q.bn) : "";
+}
+function bindSecQToggle(selId, ownId) {
+  const sel = $(selId), own = $(ownId); if (!sel || !own) return;
+  const upd = () => own.classList.toggle("hide", sel.value !== "__own");
+  sel.addEventListener("change", upd); upd();
+}
 $("themeBtn").onclick = () => { theme = theme === "dark" ? "light" : "dark"; localStorage.setItem("sh_theme", theme); applyTheme(); };
 document.querySelectorAll(".langswitch .ls").forEach(b => b.onclick = () => { lang = b.dataset.lang; localStorage.setItem("sh_lang", lang); applyLang(); });
 
@@ -139,7 +164,10 @@ function highlightNav() {
 }
 
 /* ---------------- auth UI ---------------- */
-const SRV = { bad_name: "পুরো নাম লিখুন।", bad_mobile: "সঠিক মোবাইল নম্বর দিন (01XXXXXXXXX)।", bad_gender: "লিঙ্গ বাছাই করুন।", bad_birthday: "সঠিক জন্ম তারিখ দিন।", underage: `নিবন্ধনের জন্য বয়স কমপক্ষে ${MIN_AGE} বছর হতে হবে।`, mobile_used: "এই মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট খোলা হয়েছে।", email_used: "এই ইমেইল দিয়ে আগেই অ্যাকাউন্ট খোলা হয়েছে।", bad_email: "ইমেইল সঠিক নয়।", weak_password: "পাসওয়ার্ড ৮-৭২ অক্ষরের হতে হবে এবং অক্ষর ও সংখ্যা দুটোই থাকতে হবে।", bad_captcha: "ক্যাপচা ভুল হয়েছে, নতুন কোড দেখে আবার লিখুন।", bad_credentials: "ইমেইল বা পাসওয়ার্ড ভুল।", too_many: "অনেকবার ভুল হয়েছে। ১৫ মিনিট পরে আবার চেষ্টা করুন।", wrong_password: "বর্তমান পাসওয়ার্ড ভুল।", banned: "আপনার অ্যাকাউন্ট ব্যান করা হয়েছে।", bad_bkash: "১১ ডিজিটের সঠিক নম্বর দিন (01 দিয়ে শুরু)।", min_amount: `ন্যূনতম উইথড্র ${MIN_WITHDRAW} টাকা।`, no_bkash: "আগে বিকাশ নম্বর সেভ করুন।", low_balance: "ব্যালেন্স যথেষ্ট নয়।", not_configured: "সার্ভার সেটিং অসম্পূর্ণ (README ধাপ ৬ দেখুন)।", login_required: "আবার লগইন করুন।", too_fast: "আরও কিছুক্ষণ পড়ুন।", bad_ticket: "আবার চেষ্টা করুন।", expired: "আবার চেষ্টা করুন।", bad_image: "ছবি সঠিক নয়।", image_too_big: "ছবি খুব বড়। ছোট ছবি ব্যবহার করুন।" };
+const SRV = { bad_name: "পুরো নাম লিখুন।", bad_mobile: "সঠিক মোবাইল নম্বর দিন (01XXXXXXXXX)।", bad_gender: "লিঙ্গ বাছাই করুন।", bad_birthday: "সঠিক জন্ম তারিখ দিন।", underage: `নিবন্ধনের জন্য বয়স কমপক্ষে ${MIN_AGE} বছর হতে হবে।`, mobile_used: "এই মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট খোলা হয়েছে।", email_used: "এই ইমেইল দিয়ে আগেই অ্যাকাউন্ট খোলা হয়েছে।", bad_email: "ইমেইল সঠিক নয়।", weak_password: "পাসওয়ার্ড ৮-৭২ অক্ষরের হতে হবে এবং অক্ষর ও সংখ্যা দুটোই থাকতে হবে।", bad_captcha: "ক্যাপচা ভুল হয়েছে, নতুন কোড দেখে আবার লিখুন।", bad_credentials: "ইমেইল বা পাসওয়ার্ড ভুল।", too_many: "অনেকবার ভুল হয়েছে। ১৫ মিনিট পরে আবার চেষ্টা করুন।", wrong_password: "বর্তমান পাসওয়ার্ড ভুল।", banned: "আপনার অ্যাকাউন্ট ব্যান করা হয়েছে।", bad_bkash: "১১ ডিজিটের সঠিক নম্বর দিন (01 দিয়ে শুরু)।", min_amount: `ন্যূনতম উইথড্র ${MIN_WITHDRAW} টাকা।`, no_bkash: "আগে বিকাশ নম্বর সেভ করুন।", low_balance: "ব্যালেন্স যথেষ্ট নয়।", not_configured: "সার্ভার সেটিং অসম্পূর্ণ (README ধাপ ৬ দেখুন)।", login_required: "আবার লগইন করুন।", too_fast: "আরও কিছুক্ষণ পড়ুন।", bad_ticket: "আবার চেষ্টা করুন।", expired: "আবার চেষ্টা করুন।", bad_image: "ছবি সঠিক নয়।", image_too_big: "ছবি খুব বড়। ছোট ছবি ব্যবহার করুন।",
+  no_account: "এই ইমেইলে কোনো অ্যাকাউন্ট নেই।", no_question: "এই অ্যাকাউন্টে সিকিউরিটি প্রশ্ন সেট করা নেই।",
+  bad_answer: "উত্তর মিলেনি। আবার চেষ্টা করুন।", bad_question: "সিকিউরিটি প্রশ্ন লিখুন (কমপক্ষে ৫ অক্ষর)।",
+  bad_sec_answer: "উত্তর ২ থেকে ১২০ অক্ষরের মধ্যে হতে হবে।", reset_expired: "সময় শেষ হয়েছে, আবার শুরু করুন।" };
 const msgOf = c => SRV[c] || "কিছু একটা সমস্যা হয়েছে, আবার চেষ্টা করুন।";
 function setMe(me) { profile = me; user = me ? { email: me.email } : null; refreshUI(); }
 function refreshUI() {
@@ -162,7 +190,12 @@ function refreshUI() {
 function openAuth(tab) { closeNav(); setTab(tab); show("authModal"); }
 function setTab(tab) {
   document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-  $("pLogin").classList.toggle("hide", tab !== "login"); $("pReg").classList.toggle("hide", tab !== "reg"); if (tab === "reg") newCaptcha();
+  $("pLogin").classList.toggle("hide", tab !== "login");
+  $("pReg").classList.toggle("hide", tab !== "reg");
+  $("pForgot").classList.toggle("hide", tab !== "forgot");
+  const ts = document.querySelector("#authModal .tabsw"); if (ts) ts.classList.toggle("hide", tab === "forgot");
+  if (tab === "reg") { newCaptcha(); fillSecQSelect("rSecQSel"); }
+  if (tab === "forgot") forgotStep(1);
 }
 document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => setTab(b.dataset.tab));
 async function newCaptcha() {
@@ -170,6 +203,7 @@ async function newCaptcha() {
 }
 $("capNew").onclick = newCaptcha;
 function calcAge(s) { if (!s) return null; const b = new Date(s), tt = new Date(); if (isNaN(b) || b > tt) return null; let a = tt.getFullYear() - b.getFullYear(); if (tt < new Date(tt.getFullYear(), b.getMonth(), b.getDate())) a--; return a; }
+bindSecQToggle("rSecQSel", "rSecQ");
 $("rDob").onchange = () => { const a = calcAge($("rDob").value); $("rAge").value = a === null ? "" : a + (lang === "en" ? " years" : " বছর"); };
 $("loginBtn").onclick = () => openAuth("login");
 $("loginGo").onclick = async () => {
@@ -189,10 +223,52 @@ $("regGo").onclick = async () => {
   if (pass !== $("rPass2").value) return err("পাসওয়ার্ড দুটি মেলেনি।");
   if (!$("rCap").value.trim()) return err("ক্যাপচা কোড লিখুন।");
   if (!$("rTerms").checked) return err("শর্তাবলিতে সম্মতি দিন।");
+  const secQ = secQValue("rSecQSel", "rSecQ"), secA = $("rSecA").value.trim();
+  if (secQ.length < 5 || secA.length < 2) return err(T("secQNeeded"));
   m.className = "msg"; m.textContent = "অপেক্ষা করুন...";
-  try { const r = await api("/register", { method: "POST", body: { ...d, email: $("rEmail").value.trim(), password: pass, captchaToken: capToken, captcha: $("rCap").value.trim() } }); setMe(r.me); hide("authModal"); m.textContent = ""; toast("অ্যাকাউন্ট তৈরি হয়েছে। স্বাগতম!"); }
+  try { const r = await api("/register", { method: "POST", body: { ...d, email: $("rEmail").value.trim(), password: pass, captchaToken: capToken, captcha: $("rCap").value.trim(), secQuestion: secQ, secAnswer: secA } }); setMe(r.me); hide("authModal"); m.textContent = ""; toast("অ্যাকাউন্ট তৈরি হয়েছে। স্বাগতম!"); }
   catch (e) { newCaptcha(); err(msgOf(e.code)); }
 };
+/* --- forgot password: email -> security answer -> new password --- */
+function forgotStep(n) {
+  ["fStep1", "fStep2", "fStep3"].forEach((id, i) => { const el = $(id); if (el) el.classList.toggle("hide", i !== n - 1); });
+  const m = $("fMsg"); if (m) { m.className = "msg"; m.textContent = ""; }
+  if (n === 1) { forgotEmail = ""; forgotTicket = ""; $("fQuestion").textContent = ""; }
+  if (n === 3) { $("fNew").value = ""; $("fNew2").value = ""; }
+}
+$("forgotLink").onclick = () => setTab("forgot");
+$("forgotBack").onclick = () => setTab("login");
+$("fNext").onclick = async () => {
+  const m = $("fMsg"), email = $("fEmail").value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { m.className = "msg err"; m.textContent = SRV.bad_email; return; }
+  m.className = "msg"; m.textContent = T("wait");
+  try {
+    const r = await api("/forgot/question", { method: "POST", body: { email } });
+    forgotEmail = email; $("fQuestion").textContent = r.question; $("fAnswer").value = "";
+    forgotStep(2); $("fAnswer").focus();
+  } catch (e) { m.className = "msg err"; m.textContent = e.code === "no_question" ? T("secQMissing") : msgOf(e.code); }
+};
+$("fVerify").onclick = async () => {
+  const m = $("fMsg"), answer = $("fAnswer").value.trim();
+  if (!answer) { m.className = "msg err"; m.textContent = SRV.bad_sec_answer; return; }
+  m.className = "msg"; m.textContent = T("wait");
+  try {
+    const r = await api("/forgot/verify", { method: "POST", body: { email: forgotEmail, answer } });
+    forgotTicket = r.ticket; forgotStep(3); $("fNew").focus();
+  } catch (e) { m.className = "msg err"; m.textContent = e.code === "too_many" ? SRV.too_many : msgOf(e.code); }
+};
+$("fReset").onclick = async () => {
+  const m = $("fMsg"), p1 = $("fNew").value, p2 = $("fNew2").value;
+  if (p1.length < 8 || !/[A-Za-z]/.test(p1) || !/\d/.test(p1)) { m.className = "msg err"; m.textContent = SRV.weak_password; return; }
+  if (p1 !== p2) { m.className = "msg err"; m.textContent = "পাসওয়ার্ড দুটি মেলেনি।"; return; }
+  m.className = "msg"; m.textContent = T("wait");
+  try {
+    const r = await api("/forgot/reset", { method: "POST", body: { email: forgotEmail, ticket: forgotTicket, password: p1 } });
+    setMe(r.me); hide("authModal"); toast(T("passReset"));
+    if (location.hash === "#/dash") router(); else location.hash = "#/dash";
+  } catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); }
+};
+
 async function logout() { try { await api("/logout", { method: "POST" }); } catch { } setMe(null); location.hash = "#/"; toast("লগআউট হয়েছে।"); }
 $("logoutBtn") && ($("logoutBtn").onclick = logout);
 
@@ -422,6 +498,19 @@ function renderProfile() {
         <div class="avrow">${avHTML("avatar sm-av")}
           <div><label class="btn sm" style="display:inline-block">${esc(T("uploadPhoto"))}<input id="avIn" type="file" accept="image/*" hidden></label><div class="msg" id="avMsg"></div></div>
         </div>
+        <details class="cpd" id="sqBox"><summary>${esc(T("secQTitle"))}</summary>
+          <div class="secstate ${p.hasSecQ ? "on" : "off"}">${esc(p.hasSecQ ? T("secQSet") : T("secQNotSet"))}</div>
+          <label for="sqSel">${esc(T("secQLabel"))}</label>
+          <select id="sqSel"></select>
+          <input id="sqOwn" class="hide" autocomplete="off" placeholder="${esc(T("secQOwnPh"))}" style="margin-top:8px">
+          <label for="sqA">${esc(T("secALabel"))}</label>
+          <input id="sqA" autocomplete="off" placeholder="${esc(T("secAPh"))}">
+          <div class="hint">${esc(T("secAHint"))}</div>
+          <label for="sqPw">${esc(T("secPw"))}</label>
+          <input id="sqPw" type="password" autocomplete="current-password">
+          <button class="btn sm" style="margin-top:8px" id="sqGo">${esc(T("save"))}</button>
+          <div class="msg" id="sqMsg"></div>
+        </details>
         <details class="cpd"><summary>${esc(T("cp"))}</summary>
           <label for="ppOld">${esc(T("curPass"))}</label><input id="ppOld" type="password" autocomplete="current-password">
           <label for="ppNew">${esc(T("newPass"))}</label><input id="ppNew" type="password" autocomplete="new-password">
@@ -436,6 +525,21 @@ function renderProfile() {
     const f = $("avIn").files[0]; if (!f) return; const m = $("avMsg"); m.className = "msg"; m.textContent = T("wait");
     try { const data = await readImage(f); const r = await api("/avatar", { method: "POST", body: { avatar: data } }); profile = r.me; renderProfile(); toast("ছবি সেভ হয়েছে"); }
     catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); }
+  };
+  // security question: prefill what is already stored, let the owner replace it
+  fillSecQSelect("sqSel", p.secQ || "");
+  if (p.secQ && !SECQ.some(q => q.bn === p.secQ || q.en === p.secQ)) { $("sqSel").value = "__own"; $("sqOwn").value = p.secQ; }
+  bindSecQToggle("sqSel", "sqOwn");
+  $("sqGo").onclick = async () => {
+    const m = $("sqMsg"), q = secQValue("sqSel", "sqOwn"), a = $("sqA").value.trim();
+    if (q.length < 5 || a.length < 2) { m.className = "msg err"; m.textContent = T("secQNeeded"); return; }
+    m.className = "msg"; m.textContent = T("wait");
+    try {
+      const r = await api("/security-question", { method: "POST", body: { question: q, answer: a, password: $("sqPw").value } });
+      profile = r.me; toast(T("secQSaved")); renderProfile();
+      const box = $("sqBox"); if (box) box.open = true;
+      const mm = $("sqMsg"); if (mm) { mm.className = "msg ok"; mm.textContent = T("secQSaved"); }
+    } catch (e) { m.className = "msg err"; m.textContent = msgOf(e.code); }
   };
   $("ppGo").onclick = async () => {
     const m = $("ppMsg");
@@ -463,6 +567,7 @@ async function renderDash() {
       </div>
       <button type="button" class="btn or wx-btn" id="wxWd">${esc(T("withdraw"))}</button>
     </div>
+    ${profile.hasSecQ ? "" : `<a class="notice" href="#/profile" data-link="profile"><div><b>${esc(T("secQTitle"))}</b><br>${esc(T("secQPrompt"))}</div><span class="narw">›</span></a>`}
     <div class="qgrid">
       <a class="card qt" href="#/cat/all" data-link="content"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10.5 5 8.4 4.5 6 4.5c-1 0-2 .1-3 .4v13.6c1-.3 2-.4 3-.4 2.4 0 4.5.5 6 2 1.5-1.5 3.6-2 6-2 1 0 2 .1 3 .4V4.9c-1-.3-2-.4-3-.4-2.4 0-4.5.5-6 2Z"/><path d="M12 6.5v13.6"/></svg></span><span>${esc(T("start"))}</span></a>
       <a class="card qt" href="#/how" data-link="how"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 0 1 4.8.8c0 1.6-2.4 2-2.4 3.4"/><circle cx="12" cy="16.8" r=".2"/></svg></span><span>${esc(T("how"))}</span></a>

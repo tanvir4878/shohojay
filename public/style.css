@@ -65,6 +65,18 @@ input[type=checkbox]{width:auto;margin-right:6px}
 .f2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.f2 .full{grid-column:1/-1}
 .tabsw{display:flex;border-bottom:2px solid var(--bd);margin:6px 0 4px}.tabsw button{flex:1;background:none;border:0;padding:10px;font:inherit;font-weight:600;color:var(--mu);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-2px}.tabsw .on{color:var(--p);border-color:var(--a)}
 .cap{display:flex;gap:8px;align-items:center}.cap canvas{border:1px solid var(--bd);border-radius:8px;background:#f6f0f0}
+/* forgot password / security question */
+.linkbtn{display:block;background:none;border:0;padding:6px 0;margin:6px auto 0;color:var(--p);font:inherit;font-size:.9rem;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.linkbtn:hover{color:var(--a)}
+.linkbtn.back{margin:0 0 6px;text-align:left;text-decoration:none;font-size:.88rem}
+.ftitle{font-size:1.15rem;margin:2px 0 2px}
+.fq{display:flex;flex-direction:column;gap:3px;background:var(--bg);border:1px solid var(--bd);border-left:4px solid var(--p);border-radius:10px;padding:10px 12px;margin:12px 0 4px}
+.fq small{color:var(--mu);font-size:.8rem}.fq b{font-size:1rem;line-height:1.4}
+.notice{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--a);border-left:4px solid var(--a);border-radius:12px;padding:12px 14px;margin-bottom:14px;color:var(--tx);text-decoration:none;font-size:.92rem;line-height:1.45}
+.notice:hover{background:#fdf1f1}
+[data-theme="dark"] .notice:hover{background:#2a1a1a}
+.notice b{color:var(--p)}.notice .narw{margin-left:auto;color:var(--p);font-size:1.2rem;flex:0 0 auto}
+.secstate{font-size:.85rem;color:var(--mu);margin:4px 0 6px}.secstate.on{color:#15803d}.secstate.off{color:#b91c1c}
 .prog{height:10px;background:#f3e1e1;border-radius:99px;overflow:hidden}.prog i{display:block;height:100%;width:0;background:var(--a);transition:width .4s}
 .msg{margin-top:8px;font-size:.92rem;color:var(--mu)}.msg.ok{color:#16a34a}.msg.err{color:#dc2626}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:14px 0}

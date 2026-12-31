@@ -74,6 +74,7 @@
     <label for="lPass">পাসওয়ার্ড</label><input id="lPass" type="password" autocomplete="current-password">
     <button class="btn" style="margin-top:14px;width:100%" id="loginGo" data-i18n="login">লগইন করুন</button>
     <div class="msg" id="loginMsg"></div>
+    <button type="button" class="linkbtn" id="forgotLink" data-i18n="forgotLink">পাসওয়ার্ড ভুলে গেছেন?</button>
   </div>
   <div id="pReg" class="hide">
     <div class="f2">
@@ -85,10 +86,42 @@
       <div class="full"><label for="rEmail">ইমেইল</label><input id="rEmail" type="email" autocomplete="email"></div>
       <div><label for="rPass">পাসওয়ার্ড (৮+ অক্ষর, অক্ষর ও সংখ্যা)</label><input id="rPass" type="password" autocomplete="new-password"></div>
       <div><label for="rPass2">পাসওয়ার্ড আবার দিন</label><input id="rPass2" type="password" autocomplete="new-password"></div>
+      <div class="full"><label for="rSecQSel" data-i18n="secQLabel">সিকিউরিটি প্রশ্ন বাছাই করুন</label>
+        <select id="rSecQSel"></select>
+        <input id="rSecQ" class="hide" autocomplete="off" placeholder="যেমন: আপনার প্রথম স্কুলের নাম কী?" data-i18n-ph="secQOwnPh" style="margin-top:8px">
+      </div>
+      <div class="full"><label for="rSecA" data-i18n="secALabel">উত্তর</label>
+        <input id="rSecA" autocomplete="off" placeholder="আপনার উত্তর লিখুন" data-i18n-ph="secAPh">
+        <div class="hint" data-i18n="secAHint">উত্তরটা মনে রাখুন — পাসওয়ার্ড ভুলে গেলে এটাই রিকভারির একমাত্র উপায়।</div>
+      </div>
       <div class="full"><label for="rCap">ক্যাপচা</label><div class="cap"><img id="capImg" width="150" height="46" alt="ক্যাপচা ছবি" style="border:1px solid var(--bd);border-radius:8px;background:#f6f0f0"><button type="button" class="btn ghost sm" id="capNew">নতুন কোড</button><input id="rCap" placeholder="কোডটি লিখুন" autocomplete="off"></div></div>
       <div class="full"><label style="font-weight:400"><input type="checkbox" id="rTerms">আমি <a href="#/info/terms" data-link="info">শর্তাবলি</a> ও <a href="#/info/privacy" data-link="info">গোপনীয়তা নীতি</a> মেনে নিচ্ছি।</label></div>
     </div>
     <button class="btn or" style="margin-top:10px;width:100%" id="regGo">অ্যাকাউন্ট খুলুন</button><div class="msg" id="regMsg"></div>
+  </div>
+  <div id="pForgot" class="hide">
+    <button type="button" class="linkbtn back" id="forgotBack" data-i18n="backToLogin">← লগইনে ফিরুন</button>
+    <h3 class="ftitle" data-i18n="forgotTitle">পাসওয়ার্ড রিকভার করুন</h3>
+    <p class="hint" data-i18n="forgotSub">অ্যাকাউন্টের ইমেইল দিন, সিকিউরিটি প্রশ্নের উত্তর মিলিয়ে নতুন পাসওয়ার্ড সেট করুন।</p>
+    <div id="fStep1">
+      <label for="fEmail" data-i18n="emailLbl">ইমেইল</label>
+      <input id="fEmail" type="email" autocomplete="email">
+      <button class="btn" style="margin-top:14px;width:100%" id="fNext" data-i18n="next">এগিয়ে যান</button>
+    </div>
+    <div id="fStep2" class="hide">
+      <div class="fq"><small data-i18n="yourQuestion">আপনার সিকিউরিটি প্রশ্ন</small><b id="fQuestion"></b></div>
+      <label for="fAnswer" data-i18n="yourAnswer">উত্তর</label>
+      <input id="fAnswer" autocomplete="off">
+      <button class="btn" style="margin-top:14px;width:100%" id="fVerify" data-i18n="verify">যাচাই করুন</button>
+    </div>
+    <div id="fStep3" class="hide">
+      <label for="fNew" data-i18n="newPass">নতুন পাসওয়ার্ড</label>
+      <input id="fNew" type="password" autocomplete="new-password">
+      <label for="fNew2" data-i18n="newPass2">নতুন পাসওয়ার্ড আবার দিন</label>
+      <input id="fNew2" type="password" autocomplete="new-password">
+      <button class="btn" style="margin-top:14px;width:100%" id="fReset" data-i18n="resetPass">পাসওয়ার্ড সেট করুন</button>
+    </div>
+    <div class="msg" id="fMsg"></div>
   </div>
 </div></div>
 

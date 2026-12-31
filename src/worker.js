@@ -28,6 +28,8 @@ async function ensureSchema(db) {
       `CREATE INDEX IF NOT EXISTS idx_wd_uid ON withdrawals(uid)`,
       `CREATE TABLE IF NOT EXISTS captcha_used (id TEXT PRIMARY KEY, exp INTEGER)`,
       `CREATE TABLE IF NOT EXISTS login_fails (email TEXT PRIMARY KEY, n INTEGER, ts INTEGER)`,
+      // throttles wrong security-question answers (forgot password)
+      `CREATE TABLE IF NOT EXISTS reset_fails (email TEXT PRIMARY KEY, n INTEGER, ts INTEGER)`,
       // uploaded images (admin panel upload buttons) are stored straight in D1 and served via /api/asset/<id>
       `CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))`
     ];
@@ -35,6 +37,9 @@ async function ensureSchema(db) {
     // columns that may be absent on schemas created before they were added
     try { await db.prepare(`ALTER TABLE users ADD COLUMN avatar TEXT DEFAULT ''`).run(); } catch (_) { }
     try { await db.prepare(`ALTER TABLE hero_banners ADD COLUMN mobile_image TEXT DEFAULT ''`).run(); } catch (_) { }
+    // password recovery: a unique question + a hashed answer per account
+    try { await db.prepare(`ALTER TABLE users ADD COLUMN sec_question TEXT DEFAULT ''`).run(); } catch (_) { }
+    try { await db.prepare(`ALTER TABLE users ADD COLUMN sec_answer TEXT DEFAULT ''`).run(); } catch (_) { }
   })();
   try { await schemaReady; } catch (e) { schemaReady = null; throw e; }
   return schemaReady;
@@ -59,6 +64,15 @@ async function hashPw(pw, saltB64) {
 }
 const checkPw = async (pw, stored) => same(await hashPw(pw, stored.split(".")[0]), stored);
 const pwOk = p => p.length >= 8 && p.length <= 72 && /[A-Za-z]/.test(p) && /\d/.test(p);
+// security answers are normalised (trim, collapse spaces, lowercase) so a small typo in
+// spacing/case does not lock the owner out, then hashed with the same PBKDF2 as passwords
+const normAns = a => String(a || "").trim().replace(/\s+/g, " ").toLowerCase();
+const secOk = (q, a) => {
+  const Q = String(q || "").trim().replace(/\s+/g, " "), A = normAns(a);
+  if (Q.length < 5 || Q.length > 160) fail(400, "bad_question");
+  if (A.length < 2 || A.length > 120) fail(400, "bad_sec_answer");
+  return { Q, A };
+};
 const mac = async (env, d) => b64u(await crypto.subtle.sign("HMAC", await hkey(env, ["sign"]), te.encode(d)));
 const setCookie = (n, v, age) => `${n}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
 const startSession = async (env, u) => setCookie("sid", await makeTok(env, { u: u.id, p: u.password_hash.slice(-10), e: Date.now() + 2592e6 }), 2592000);
@@ -114,14 +128,56 @@ async function authApi(req, env, path, m, body) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) fail(400, "bad_email");
     if (!pwOk(pw)) fail(400, "weak_password");
     const p = checkProfile(body), id = crypto.randomUUID(), hash = await hashPw(pw);
-    try { await db.prepare("INSERT INTO users(id,email,password_hash,name,mobile,gender,birthday,age) VALUES(?,?,?,?,?,?,?,?)").bind(id, email, hash, p.name, p.mobile, p.gender, p.bd, p.age).run(); }
+    const sec = secOk(body.secQuestion, body.secAnswer);   // required: needed for password recovery
+    try { await db.prepare("INSERT INTO users(id,email,password_hash,name,mobile,gender,birthday,age,sec_question,sec_answer) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(id, email, hash, p.name, p.mobile, p.gender, p.bd, p.age, sec.Q, await hashPw(sec.A)).run(); }
     catch (e) { fail(409, (await db.prepare("SELECT 1 FROM users WHERE email=?").bind(email).first()) ? "email_used" : "mobile_used"); }
     const u = await db.prepare("SELECT * FROM users WHERE id=?").bind(id).first();
     return json({ me: pub(u) }, 200, { "Set-Cookie": await startSession(env, u) });
   }
+  // ---- forgot password: 1) show the account's security question -------------------------
+  if (path === "/forgot/question" && m === "POST") {
+    const email = String(body.email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, "bad_email");
+    const u = await db.prepare("SELECT id,sec_question FROM users WHERE email=?").bind(email).first();
+    if (!u) { await new Promise(r => setTimeout(r, 400)); fail(404, "no_account"); }
+    if (!u.sec_question) fail(400, "no_question");
+    return json({ question: u.sec_question });
+  }
+  // ---- forgot password: 2) verify the answer, hand out a short-lived reset ticket --------
+  if (path === "/forgot/verify" && m === "POST") {
+    const email = String(body.email || "").trim().toLowerCase(), now = Date.now();
+    const fl = await db.prepare("SELECT n,ts FROM reset_fails WHERE email=?").bind(email).first();
+    if (fl && fl.n >= 5 && now - fl.ts < 9e5) fail(429, "too_many");   // 5 tries / 15 min
+    const u = await db.prepare("SELECT * FROM users WHERE email=?").bind(email).first();
+    if (!u) { await new Promise(r => setTimeout(r, 400)); fail(404, "no_account"); }
+    if (!u.sec_answer) fail(400, "no_question");
+    const ok = await checkPw(normAns(body.answer), u.sec_answer);
+    if (!ok) {
+      await db.prepare("INSERT INTO reset_fails(email,n,ts) VALUES(?1,1,?2) ON CONFLICT(email) DO UPDATE SET n=CASE WHEN ?2-ts>900000 THEN 1 ELSE n+1 END, ts=?2").bind(email, now).run();
+      await new Promise(r => setTimeout(r, 500));
+      fail(401, "bad_answer");
+    }
+    await db.prepare("DELETE FROM reset_fails WHERE email=?").bind(email).run();
+    // ticket is bound to the current password hash, so it dies once the password changes (single use)
+    return json({ ticket: await makeTok(env, { u: u.id, t: "reset", p: u.password_hash.slice(-10), e: Date.now() + 9e5 }) });
+  }
+  // ---- forgot password: 3) set the new password with that ticket -------------------------
+  if (path === "/forgot/reset" && m === "POST") {
+    const email = String(body.email || "").trim().toLowerCase();
+    const tk = await readTok(env, String(body.ticket || ""));
+    if (!tk || tk.t !== "reset" || tk.e < Date.now()) fail(400, "reset_expired");
+    const u = await db.prepare("SELECT * FROM users WHERE id=?").bind(tk.u).first();
+    if (!u || u.email !== email || u.password_hash.slice(-10) !== tk.p) fail(400, "reset_expired");
+    const np = String(body.password || ""); if (!pwOk(np)) fail(400, "weak_password");
+    const h = await hashPw(np);
+    await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(h, u.id).run();
+    const fresh = await db.prepare("SELECT * FROM users WHERE id=?").bind(u.id).first();
+    // log them straight in (this also invalidates every older session)
+    return json({ me: pub(fresh) }, 200, { "Set-Cookie": await startSession(env, fresh) });
+  }
   fail(404, "not_found");
 }
-const pub = u => ({ name: u.name, email: u.email, mobile: u.mobile, age: u.age, bkash: u.bkash, balance: u.balance, totalEarned: u.total_earned, totalViews: u.total_views, unclaimed: u.unclaimed_views, banned: !!u.banned, avatar: u.avatar || "", gender: u.gender, birthday: u.birthday, created_at: u.created_at });
+const pub = u => ({ hasSecQ: !!(u.sec_question && u.sec_answer), secQ: u.sec_question || "", name: u.name, email: u.email, mobile: u.mobile, age: u.age, bkash: u.bkash, balance: u.balance, totalEarned: u.total_earned, totalViews: u.total_views, unclaimed: u.unclaimed_views, banned: !!u.banned, avatar: u.avatar || "", gender: u.gender, birthday: u.birthday, created_at: u.created_at });
 
 async function handle(request, env, path) {
   const m = request.method;
@@ -159,7 +215,7 @@ async function handle(request, env, path) {
       const row = await env.DB.prepare("SELECT views FROM page_views WHERE post_id=?").bind(id).first();
       return json({ ok: true, views: row ? row.views : 0 });
     }
-    if (["/captcha", "/register", "/login", "/logout"].includes(path)) return await authApi(request, env, path, m, body);
+    if (["/captcha", "/register", "/login", "/logout", "/forgot/question", "/forgot/verify", "/forgot/reset"].includes(path)) return await authApi(request, env, path, m, body);
     if (path.startsWith("/admin")) return await adminApi(request, env, path, m, body, new URL(request.url));
     return await userApi(request, env, path, m, body);
   } catch (e) {
@@ -178,6 +234,14 @@ async function userApi(req, env, path, m, body) {
     const np = String(body.new || ""); if (!pwOk(np)) fail(400, "weak_password");
     const h = await hashPw(np); await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(h, me.id).run();
     return json({ ok: true }, 200, { "Set-Cookie": await startSession(env, { id: me.id, password_hash: h }) });
+  }
+  if (path === "/security-question" && m === "POST") {
+    // current password required: otherwise a stolen session could plant a question and
+    // then reset the password through the public "forgot password" flow
+    if (!(await checkPw(String(body.password || ""), me.password_hash))) fail(400, "wrong_password");
+    const sec = secOk(body.question, body.answer);
+    await db.prepare("UPDATE users SET sec_question=?, sec_answer=? WHERE id=?").bind(sec.Q, await hashPw(sec.A), me.id).run();
+    return json({ me: pub(await getMe()) });
   }
   if (path === "/avatar" && m === "POST") {
     const a = String(body.avatar || "");
@@ -239,7 +303,7 @@ async function adminApi(req, env, path, m, body, url) {
   if (path === "/admin/data") {
     const q = async sql => (await db.prepare(sql).all()).results;
     return json({
-      users: await q("SELECT id,email,name,mobile,age,bkash,balance,total_views,banned FROM users ORDER BY rowid DESC"),
+      users: await q("SELECT id,email,name,mobile,age,bkash,balance,total_views,banned,sec_question FROM users ORDER BY rowid DESC"),
       posts: await q("SELECT p.id,p.title,p.category,p.image,p.content,COALESCE(v.views,0) AS views FROM posts p LEFT JOIN post_views v ON v.post_id=p.id ORDER BY p.rowid DESC"),
       withdrawals: await q("SELECT id,email,bkash,amount,status,created_at FROM withdrawals ORDER BY rowid DESC LIMIT 300"),
       banners: await q("SELECT id,title,subtitle,image,mobile_image,cta_label,cta_target,active,ord FROM hero_banners ORDER BY ord ASC, rowid DESC"),
