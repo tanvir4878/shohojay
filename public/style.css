@@ -133,12 +133,24 @@ footer .soc{display:flex;gap:12px;margin-top:10px}footer .soc a{display:inline-b
 /* profile (ecommerce style) */
 .avatar{width:110px;height:110px;border-radius:50%;object-fit:cover;border:3px solid var(--p);background:#efe2e2;display:block}.avatar.letter{display:grid;place-items:center;font-size:2.6rem;font-weight:700;font-family:'Hind Siliguri',Inter,sans-serif;color:#fff;background:var(--p)}
 .prof-hero{border-radius:var(--r);overflow:hidden;background:var(--card);border:1px solid var(--bd);box-shadow:0 1px 3px rgba(15,23,42,.06);margin-bottom:14px}
-.ph-cover{height:110px;background:linear-gradient(135deg,#760c0c,#5a0808 60%,#3d0505)}
-.ph-main{display:flex;align-items:flex-end;gap:16px;padding:0 20px 16px;margin-top:-44px;flex-wrap:wrap}
-.ph-av{width:88px;height:88px;flex:0 0 auto;box-shadow:0 4px 14px rgba(0,0,0,.18)}
-.ph-info{padding-top:6px}.ph-info h1{font-size:1.45rem;line-height:1.25}.ph-info p{color:var(--mu);font-size:.92rem;word-break:break-all}
-.ph-badge{display:inline-block;background:#f7e3e3;color:var(--p);font-weight:600;font-size:.8rem;border-radius:99px;padding:3px 12px;margin-top:6px}
-[data-theme="dark"] .ph-badge{background:#2a1a1a}
+/* banner only — the name/email/meta sit on the white card below it, so the text is
+   always high-contrast (before, they overlapped the dark cover and looked muddy) */
+.ph-cover{height:96px;position:relative;background:linear-gradient(120deg,#8a1010,#760c0c 45%,#5a0808 75%,#3d0505)}
+.ph-cover::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,rgba(255,255,255,.06) 0 2px,transparent 2px 16px)}
+.ph-main{display:flex;align-items:flex-end;gap:16px;padding:0 22px 18px;margin-top:-40px;flex-wrap:wrap;position:relative}
+.ph-av{width:92px;height:92px;flex:0 0 auto;border:4px solid var(--card);box-shadow:0 6px 18px rgba(0,0,0,.22);background:var(--card)}
+.ph-info{flex:1;min-width:220px;padding-top:10px}
+.ph-namerow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ph-info h1{font-size:1.5rem;line-height:1.2;color:var(--tx);font-weight:700}
+.ph-ban{background:#fee2e2;color:#b91c1c;font-weight:700;font-size:.75rem;border-radius:99px;padding:3px 11px;white-space:nowrap}
+.ph-email{display:flex;align-items:center;gap:6px;color:var(--mu);font-size:.92rem;margin-top:3px;min-width:0}
+.ph-email svg{flex:0 0 auto}
+.ph-email span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* one line of details: country (flag) · mobile · gender · age · member since */
+.ph-meta{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:.85rem;color:var(--mu)}
+.ph-mi{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.ph-mi svg{flex:0 0 auto}
+.ph-mi .flag{font-size:1rem;line-height:1}
 .mini-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
 .mst{padding:12px 14px}.mst small{color:var(--mu);display:block}.mst b{font-size:1.15rem}
 .kv2{display:flex;justify-content:space-between;gap:14px;padding:10px 2px;border-bottom:1px dashed var(--bd);font-size:.95rem}
@@ -234,6 +246,9 @@ footer .soc{display:flex;gap:12px;margin-top:10px}footer .soc a{display:inline-b
  .qgrid{grid-template-columns:repeat(4,1fr);gap:8px}
  .qt{font-size:.72rem;padding:11px 4px}.qi{width:34px;height:34px}
  .mini-stats{gap:8px}
+ .ph-cover{height:80px}.ph-main{padding:0 16px 16px;margin-top:-34px;gap:12px}
+ .ph-av{width:80px;height:80px}.ph-info{min-width:0}.ph-info h1{font-size:1.3rem}
+ .ph-meta{gap:5px 12px;font-size:.82rem}
  /* bottom navigation bar */
  .bottombar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid var(--bd);box-shadow:0 -8px 24px rgba(0,0,0,.1);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
  .bottombar a,.bottombar button{display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:0;color:var(--mu);font:inherit;font-size:.7rem;line-height:1.3;font-weight:600;padding:3px 0;cursor:pointer;text-decoration:none;border-radius:12px;transition:color .15s;-webkit-tap-highlight-color:transparent}

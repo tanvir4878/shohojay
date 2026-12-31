@@ -12,6 +12,9 @@ const bnNum = v => String(v).replace(/[0-9]/g, d => "০১২৩৪৫৬৭৮
 const num = v => (lang === "bn" ? bnNum(v) : String(v));
 const tk = p => "৳ " + num(money(p));
 const thumb = p => p.image || art(p.category);
+const mailIcon = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4.5 7 7.5 6 7.5-6"/></svg>`;
+const phoneIcon = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9z"/></svg>`;
+const calIcon = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="17" rx="2.5"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18"/></svg>`;
 const eyeIcon = `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5 5 12 5s10.5 7 10.5 7-3.5 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const PER_HOME = 10, PER_CAT = 20;
 
@@ -472,9 +475,15 @@ function renderProfile() {
       <div class="ph-main">
         ${avHTML("avatar ph-av")}
         <div class="ph-info">
-          <h1>${esc(p.name || T("profile"))}</h1>
-          <p class="num">${esc(p.email || "")}</p>
-          <span class="ph-badge">${esc(T("memberSince"))}: ${num(created)}${p.banned ? ` · <b style="color:#fca5a5">${esc(T("banned"))}</b>` : ""}</span>
+          <div class="ph-namerow"><h1>${esc(p.name || T("profile"))}</h1>${p.banned ? `<span class="ph-ban">${esc(T("banned"))}</span>` : ""}</div>
+          <p class="ph-email num">${mailIcon}<span>${esc(p.email || "")}</span></p>
+          <div class="ph-meta">
+            <span class="ph-mi"><span class="flag" aria-hidden="true">🇧🇩</span>${esc(T("bangladesh"))}</span>
+            ${p.mobile ? `<span class="ph-mi">${phoneIcon}<span class="num">${esc(p.mobile)}</span></span>` : ""}
+            ${p.gender ? `<span class="ph-mi">${esc(p.gender)}</span>` : ""}
+            ${p.age != null ? `<span class="ph-mi">${esc(T("age"))} <span class="num">${num(p.age)}</span></span>` : ""}
+            <span class="ph-mi">${calIcon}${esc(T("memberSince"))}: <span class="num">${num(created)}</span></span>
+          </div>
         </div>
       </div>
     </div>

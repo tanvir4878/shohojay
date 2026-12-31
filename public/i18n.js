@@ -60,7 +60,8 @@ const S = {
     counted: "✅ ভিউ গণনা হয়েছে!", already: "আজ এই লেখার ভিউ আপনি আগেই পেয়েছেন। অন্য লেখা পড়ুন।",
     wallet: "ওয়ালেট", quickAct: "কুইক অ্যাকশন", memberSince: "সদস্য হয়েছেন", acctSet: "অ্যাকাউন্ট সেটিংস", approx: "প্রায়",
     photoSaved: "ছবি সেভ হয়েছে।", wdNone: "এখনো কোনো উইথড্র নেই।",
-    light: "লাইট", dark: "ডার্ক", bnName: "বাংলা", enName: "English"
+    light: "লাইট", dark: "ডার্ক", bnName: "বাংলা", enName: "English",
+    bangladesh: "বাংলাদেশ", age: "বয়স"
   },
   en: {
     menu: "Menu", openMenu: "Open menu", close: "Close", navLabel: "Navigation",
@@ -101,7 +102,8 @@ const S = {
     counted: "✅ View counted!", already: "You already earned from this article today. Read another one.",
     wallet: "Wallet", quickAct: "Quick actions", memberSince: "Member since", acctSet: "Account settings", approx: "approx.",
     photoSaved: "Photo saved.", wdNone: "No withdrawals yet.",
-    light: "Light", dark: "Dark", bnName: "বাংলা", enName: "English"
+    light: "Light", dark: "Dark", bnName: "বাংলা", enName: "English",
+    bangladesh: "Bangladesh", age: "Age"
   }
 };
 export const STR = S;
