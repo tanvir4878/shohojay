@@ -1,5 +1,6 @@
-CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT, mobile TEXT, gender TEXT, birthday TEXT, age INTEGER, bkash TEXT DEFAULT '', balance INTEGER DEFAULT 0, total_earned INTEGER DEFAULT 0, total_views INTEGER DEFAULT 0, unclaimed_views INTEGER DEFAULT 0, banned INTEGER DEFAULT 0, avatar TEXT DEFAULT '', sec_question TEXT DEFAULT '', sec_answer TEXT DEFAULT '', created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, unique_id TEXT, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT, mobile TEXT, gender TEXT, birthday TEXT, age INTEGER, bkash TEXT DEFAULT '', balance INTEGER DEFAULT 0, total_earned INTEGER DEFAULT 0, total_views INTEGER DEFAULT 0, unclaimed_views INTEGER DEFAULT 0, banned INTEGER DEFAULT 0, avatar TEXT DEFAULT '', sec_question TEXT DEFAULT '', sec_answer TEXT DEFAULT '', plan TEXT DEFAULT 'free', premium_expires INTEGER, created_at TEXT DEFAULT (datetime('now')));
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_mobile ON users(mobile);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_unique_id ON users(unique_id);
 CREATE TABLE IF NOT EXISTS posts (id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, image TEXT DEFAULT '', content TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS post_views (post_id TEXT PRIMARY KEY, views INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS page_views (post_id TEXT PRIMARY KEY, views INTEGER DEFAULT 0);
@@ -11,3 +12,10 @@ CREATE TABLE IF NOT EXISTS captcha_used (id TEXT PRIMARY KEY, exp INTEGER);
 CREATE TABLE IF NOT EXISTS login_fails (email TEXT PRIMARY KEY, n INTEGER, ts INTEGER);
 CREATE TABLE IF NOT EXISTS reset_fails (email TEXT PRIMARY KEY, n INTEGER, ts INTEGER);
 CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS subscriptions (id TEXT PRIMARY KEY, uid TEXT NOT NULL, email TEXT NOT NULL, unique_id TEXT NOT NULL, amount INTEGER NOT NULL, duration_days INTEGER DEFAULT 365, bkash_number TEXT NOT NULL, transaction_id TEXT NOT NULL, status TEXT DEFAULT 'Pending', created_at TEXT DEFAULT (datetime('now')), reviewed_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_uid ON subscriptions(uid);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_subscriptions_transaction ON subscriptions(transaction_id);
+CREATE TABLE IF NOT EXISTS view_tickets (id TEXT PRIMARY KEY, uid TEXT NOT NULL, post_id TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS idx_view_tickets_uid ON view_tickets(uid);
+CREATE TABLE IF NOT EXISTS premium_views (id TEXT PRIMARY KEY, uid TEXT NOT NULL, day TEXT NOT NULL, post_id TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS idx_premium_views_uid_day ON premium_views(uid, day);

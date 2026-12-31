@@ -1,6 +1,7 @@
 // Shohojay: Cloudflare Worker. Serves the site (public/) and all /api/* routes. Everything is stored in D1 (binding "DB").
 // Money is stored in paisa (integers). Keep these numbers in sync with public/site-config.js.
 const RATE = 15, BATCH = 200, MIN_WD = 1000, READ_MS = 8000, MIN_AGE = 18;
+const PREMIUM_PRICE = 650, PREMIUM_DAYS = 365, PREMIUM_MS = PREMIUM_DAYS * 864e5;
 const te = new TextEncoder(), td = new TextDecoder();
 const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const ub64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
@@ -8,6 +9,19 @@ const json = (o, s = 200, h = {}) => new Response(JSON.stringify(o), { status: s
 class HttpErr extends Error { constructor(s, m) { super(m); this.s = s; } }
 const fail = (s, m) => { throw new HttpErr(s, m); };
 const today = () => new Date(Date.now() + 6 * 36e5).toISOString().slice(0, 10); // Bangladesh day (UTC+6)
+const isPremium = u => !!(u && u.plan === "premium" && Number(u.premium_expires || 0) > Date.now());
+async function expirePremium(db) {
+  // Lazy expiry on every API request: expired plans immediately lose all premium rules.
+  await db.prepare("UPDATE users SET plan='free',premium_expires=NULL WHERE plan='premium' AND (premium_expires IS NULL OR premium_expires<=?)").bind(Date.now()).run();
+}
+async function newUniqueId(db) {
+  for (let i = 0; i < 50; i++) {
+    const n = 10000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 90000000);
+    const id = `SH-${n}`;
+    if (!(await db.prepare("SELECT 1 FROM users WHERE unique_id=?").bind(id).first())) return id;
+  }
+  throw new Error("unique_id_generation_failed");
+}
 
 // Idempotent schema bootstrap: guarantees every D1 instance (fresh, restored or local)
 // has the tables the app needs, so visitor stats (views/cash/reward) are always stored
@@ -17,7 +31,7 @@ async function ensureSchema(db) {
   if (schemaReady) return schemaReady;
   schemaReady = (async () => {
     const stmts = [
-      `CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT, mobile TEXT, gender TEXT, birthday TEXT, age INTEGER, bkash TEXT DEFAULT '', balance INTEGER DEFAULT 0, total_earned INTEGER DEFAULT 0, total_views INTEGER DEFAULT 0, unclaimed_views INTEGER DEFAULT 0, banned INTEGER DEFAULT 0, avatar TEXT DEFAULT '', created_at TEXT DEFAULT (datetime('now')))`,
+      `CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, unique_id TEXT, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT, mobile TEXT, gender TEXT, birthday TEXT, age INTEGER, bkash TEXT DEFAULT '', balance INTEGER DEFAULT 0, total_earned INTEGER DEFAULT 0, total_views INTEGER DEFAULT 0, unclaimed_views INTEGER DEFAULT 0, banned INTEGER DEFAULT 0, avatar TEXT DEFAULT '', sec_question TEXT DEFAULT '', sec_answer TEXT DEFAULT '', plan TEXT DEFAULT 'free', premium_expires INTEGER, created_at TEXT DEFAULT (datetime('now')))`,
       `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_mobile ON users(mobile)`,
       `CREATE TABLE IF NOT EXISTS posts (id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, image TEXT DEFAULT '', content TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))`,
       `CREATE TABLE IF NOT EXISTS post_views (post_id TEXT PRIMARY KEY, views INTEGER DEFAULT 0)`,
@@ -31,7 +45,14 @@ async function ensureSchema(db) {
       // throttles wrong security-question answers (forgot password)
       `CREATE TABLE IF NOT EXISTS reset_fails (email TEXT PRIMARY KEY, n INTEGER, ts INTEGER)`,
       // uploaded images (admin panel upload buttons) are stored straight in D1 and served via /api/asset/<id>
-      `CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))`
+      `CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))`,
+      `CREATE TABLE IF NOT EXISTS subscriptions (id TEXT PRIMARY KEY, uid TEXT NOT NULL, email TEXT NOT NULL, unique_id TEXT NOT NULL, amount INTEGER NOT NULL, duration_days INTEGER DEFAULT 365, bkash_number TEXT NOT NULL, transaction_id TEXT NOT NULL, status TEXT DEFAULT 'Pending', created_at TEXT DEFAULT (datetime('now')), reviewed_at TEXT)`,
+      `CREATE INDEX IF NOT EXISTS idx_subscriptions_uid ON subscriptions(uid)`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_subscriptions_transaction ON subscriptions(transaction_id)`,
+      `CREATE TABLE IF NOT EXISTS view_tickets (id TEXT PRIMARY KEY, uid TEXT NOT NULL, post_id TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))`,
+      `CREATE INDEX IF NOT EXISTS idx_view_tickets_uid ON view_tickets(uid)`,
+      `CREATE TABLE IF NOT EXISTS premium_views (id TEXT PRIMARY KEY, uid TEXT NOT NULL, day TEXT NOT NULL, post_id TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))`,
+      `CREATE INDEX IF NOT EXISTS idx_premium_views_uid_day ON premium_views(uid, day)`
     ];
     for (const s of stmts) await db.prepare(s).run();
     // columns that may be absent on schemas created before they were added
@@ -40,6 +61,20 @@ async function ensureSchema(db) {
     // password recovery: a unique question + a hashed answer per account
     try { await db.prepare(`ALTER TABLE users ADD COLUMN sec_question TEXT DEFAULT ''`).run(); } catch (_) { }
     try { await db.prepare(`ALTER TABLE users ADD COLUMN sec_answer TEXT DEFAULT ''`).run(); } catch (_) { }
+    // Premium plan and automatic, human-friendly unique profile IDs.
+    try { await db.prepare(`ALTER TABLE users ADD COLUMN unique_id TEXT`).run(); } catch (_) { }
+    try { await db.prepare(`ALTER TABLE users ADD COLUMN plan TEXT DEFAULT 'free'`).run(); } catch (_) { }
+    try { await db.prepare(`ALTER TABLE users ADD COLUMN premium_expires INTEGER`).run(); } catch (_) { }
+    const profiles = await db.prepare("SELECT id,unique_id FROM users ORDER BY rowid").all();
+    const seenIds = new Set();
+    for (const row of profiles.results) {
+      if (!/^SH-\d{8}$/.test(row.unique_id || "") || seenIds.has(row.unique_id)) {
+        const code = await newUniqueId(db);
+        await db.prepare("UPDATE users SET unique_id=? WHERE id=?").bind(code, row.id).run();
+        seenIds.add(code);
+      } else seenIds.add(row.unique_id);
+    }
+    await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_unique_id ON users(unique_id)").run();
   })();
   try { await schemaReady; } catch (e) { schemaReady = null; throw e; }
   return schemaReady;
@@ -127,9 +162,9 @@ async function authApi(req, env, path, m, body) {
     const email = String(body.email || "").trim().toLowerCase(), pw = String(body.password || "");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) fail(400, "bad_email");
     if (!pwOk(pw)) fail(400, "weak_password");
-    const p = checkProfile(body), id = crypto.randomUUID(), hash = await hashPw(pw);
+    const p = checkProfile(body), id = crypto.randomUUID(), hash = await hashPw(pw), uniqueId = await newUniqueId(db);
     const sec = secOk(body.secQuestion, body.secAnswer);   // required: needed for password recovery
-    try { await db.prepare("INSERT INTO users(id,email,password_hash,name,mobile,gender,birthday,age,sec_question,sec_answer) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(id, email, hash, p.name, p.mobile, p.gender, p.bd, p.age, sec.Q, await hashPw(sec.A)).run(); }
+    try { await db.prepare("INSERT INTO users(id,unique_id,email,password_hash,name,mobile,gender,birthday,age,sec_question,sec_answer) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(id, uniqueId, email, hash, p.name, p.mobile, p.gender, p.bd, p.age, sec.Q, await hashPw(sec.A)).run(); }
     catch (e) { fail(409, (await db.prepare("SELECT 1 FROM users WHERE email=?").bind(email).first()) ? "email_used" : "mobile_used"); }
     const u = await db.prepare("SELECT * FROM users WHERE id=?").bind(id).first();
     return json({ me: pub(u) }, 200, { "Set-Cookie": await startSession(env, u) });
@@ -177,7 +212,10 @@ async function authApi(req, env, path, m, body) {
   }
   fail(404, "not_found");
 }
-const pub = u => ({ hasSecQ: !!(u.sec_question && u.sec_answer), secQ: u.sec_question || "", name: u.name, email: u.email, mobile: u.mobile, age: u.age, bkash: u.bkash, balance: u.balance, totalEarned: u.total_earned, totalViews: u.total_views, unclaimed: u.unclaimed_views, banned: !!u.banned, avatar: u.avatar || "", gender: u.gender, birthday: u.birthday, created_at: u.created_at });
+const pub = u => {
+  const premium = isPremium(u);
+  return { hasSecQ: !!(u.sec_question && u.sec_answer), secQ: u.sec_question || "", uniqueId: u.unique_id || "", plan: premium ? "premium" : "free", isPremium: premium, premiumExpires: premium ? Number(u.premium_expires) : null, name: u.name, email: u.email, mobile: u.mobile, age: u.age, bkash: u.bkash, balance: u.balance, totalEarned: u.total_earned, totalViews: u.total_views, unclaimed: u.unclaimed_views, banned: !!u.banned, avatar: u.avatar || "", gender: u.gender, birthday: u.birthday, created_at: u.created_at };
+};
 
 async function handle(request, env, path) {
   const m = request.method;
@@ -186,6 +224,7 @@ async function handle(request, env, path) {
     if (path === "/ping" && m === "GET") return json({ ok: true, db: !!env.DB, assets: !!env.ASSETS, session: !!env.SESSION_SECRET, adminUser: !!env.ADMIN_USER, adminPass: !!env.ADMIN_PASS });
     if (!env.DB) fail(500, "no_db");
     await ensureSchema(env.DB);
+    await expirePremium(env.DB);
     if (!env.SESSION_SECRET) fail(500, "no_secret");
     // uploaded images: public, immutable, cached forever (ids are random UUIDs)
     if (path.startsWith("/asset/") && m === "GET") {
@@ -228,7 +267,7 @@ async function userApi(req, env, path, m, body) {
   const db = env.DB, me = await sessUser(req, env);
   if (path === "/me") return json({ me: me ? pub(me) : null });
   if (!me) fail(401, "login_required");
-  const f = { uid: me.id, email: me.email }, getMe = () => db.prepare("SELECT * FROM users WHERE id=?").bind(me.id).first();
+  const f = { uid: me.id, email: me.email }, getMe = async () => { await expirePremium(db); return db.prepare("SELECT * FROM users WHERE id=?").bind(me.id).first(); };
     if (path === "/password" && m === "POST") {
     if (!(await checkPw(String(body.old || ""), me.password_hash))) fail(400, "wrong_password");
     const np = String(body.new || ""); if (!pwOk(np)) fail(400, "weak_password");
@@ -250,17 +289,62 @@ async function userApi(req, env, path, m, body) {
     await db.prepare("UPDATE users SET avatar=? WHERE id=?").bind(a, f.uid).run();
     return json({ me: pub(await getMe()) });
   }
+  if (path === "/subscription" && m === "GET") {
+    const rows = await db.prepare("SELECT id,amount,duration_days,bkash_number,transaction_id,status,created_at,reviewed_at FROM subscriptions WHERE uid=? ORDER BY rowid DESC LIMIT 20").bind(f.uid).all();
+    return json({ rows: rows.results });
+  }
+  if (path === "/subscription" && m === "POST") {
+    const trx = String(body.transactionId || body.transaction_id || "").trim().toUpperCase();
+    const number = String(body.bkashNumber || body.bkash_number || body.number || "").trim();
+    const amount = Number(body.amount);
+    if (!/^[A-Z0-9_-]{3,100}$/.test(trx)) fail(400, "bad_transaction");
+    if (!/^01\d{9}$/.test(number)) fail(400, "bad_bkash");
+    if (!Number.isFinite(amount) || amount !== PREMIUM_PRICE) fail(400, "bad_subscription_amount");
+    if (me.banned) fail(403, "banned");
+    if (await db.prepare("SELECT 1 FROM subscriptions WHERE uid=? AND status='Pending'").bind(f.uid).first()) fail(409, "subscription_pending");
+    if (await db.prepare("SELECT 1 FROM subscriptions WHERE transaction_id=?").bind(trx).first()) fail(409, "transaction_used");
+    const id = crypto.randomUUID();
+    let inserted;
+    try {
+      inserted = await db.prepare(`INSERT INTO subscriptions(id,uid,email,unique_id,amount,duration_days,bkash_number,transaction_id)
+        SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE uid=? AND status='Pending')`)
+        .bind(id, f.uid, me.email, me.unique_id || "", PREMIUM_PRICE * 100, PREMIUM_DAYS, number, trx, f.uid).run();
+    } catch (e) {
+      if (String(e.message || e).includes("UNIQUE constraint failed")) {
+        if (await db.prepare("SELECT 1 FROM subscriptions WHERE transaction_id=?").bind(trx).first()) fail(409, "transaction_used");
+        fail(409, "subscription_pending");
+      }
+      throw e;
+    }
+    if (!inserted.meta.changes) fail(409, "subscription_pending");
+    const subscription = await db.prepare("SELECT id,amount,duration_days,bkash_number,transaction_id,status,created_at,reviewed_at FROM subscriptions WHERE id=?").bind(id).first();
+    return json({ subscription, me: pub(await getMe()) }, 201);
+  }
   if (path === "/view/start" && m === "POST") {
     if (me.banned) fail(403, "banned");
-    return json({ ticket: await makeTok(env, { u: f.uid, p: String(body.postId || ""), t: Date.now() }), seconds: READ_MS / 1000 });
+    const postId = String(body.postId || "");
+    if (!/^seed-([1-9]|10)$/.test(postId) && !(await db.prepare("SELECT 1 FROM posts WHERE id=?").bind(postId).first())) fail(404, "no_post");
+    const id = crypto.randomUUID(), started = Date.now(), expires = started + 36e5;
+    await db.prepare("INSERT INTO view_tickets(id,uid,post_id,expires) VALUES(?,?,?,?)").bind(id, f.uid, postId, expires).run();
+    return json({ ticket: await makeTok(env, { u: f.uid, p: postId, t: started, i: id, e: expires }), seconds: READ_MS / 1000 });
   }
   if (path === "/view/claim" && m === "POST") {
-    const tk = await readTok(env, String(body.ticket || "")); if (!tk || tk.u !== f.uid) fail(400, "bad_ticket");
-    const el = Date.now() - tk.t; if (el < READ_MS - 300) fail(400, "too_fast"); if (el > 36e5) fail(400, "expired");
+    const tk = await readTok(env, String(body.ticket || ""));
+    if (!tk || tk.u !== f.uid || !tk.i || !Number.isFinite(tk.t)) fail(400, "bad_ticket");
+    const el = Date.now() - tk.t; if (el < READ_MS - 300) fail(400, "too_fast"); if (el > 36e5 || (tk.e && tk.e < Date.now())) fail(400, "expired");
     if (me.banned) fail(403, "banned");
     if (!/^seed-([1-9]|10)$/.test(tk.p) && !(await db.prepare("SELECT 1 FROM posts WHERE id=?").bind(tk.p).first())) fail(404, "no_post");
-    const ins = await db.prepare("INSERT OR IGNORE INTO daily_views(uid,day,post_id) VALUES(?,?,?)").bind(f.uid, today(), tk.p).run();
-    if (!ins.meta.changes) return json({ counted: false, me: pub(me) });
+    const ticket = await db.prepare("SELECT id,post_id,expires,used FROM view_tickets WHERE id=? AND uid=?").bind(tk.i, f.uid).first();
+    if (!ticket || ticket.post_id !== tk.p || ticket.expires < Date.now()) fail(400, "bad_ticket");
+    // A replay is not a new reading session. Keep the original free-plan response.
+    if (ticket.used) return json({ counted: false, me: pub(await getMe()) });
+    const used = await db.prepare("UPDATE view_tickets SET used=1 WHERE id=? AND used=0").bind(tk.i).run();
+    if (!used.meta.changes) return json({ counted: false, me: pub(await getMe()) });
+    const premium = isPremium(me), day = today();
+    const ins = await db.prepare("INSERT OR IGNORE INTO daily_views(uid,day,post_id) VALUES(?,?,?)").bind(f.uid, day, tk.p).run();
+    // Free: one earning view per content per day. Premium: every valid reading session counts.
+    if (!premium && !ins.meta.changes) return json({ counted: false, me: pub(await getMe()) });
+    if (premium && !ins.meta.changes) await db.prepare("INSERT INTO premium_views(id,uid,day,post_id) VALUES(?,?,?,?)").bind(tk.i, f.uid, day, tk.p).run();
     await db.batch([
       db.prepare("UPDATE users SET balance=balance+CASE WHEN unclaimed_views+1>=?1 THEN ?2 ELSE 0 END, total_earned=total_earned+CASE WHEN unclaimed_views+1>=?1 THEN ?2 ELSE 0 END, unclaimed_views=(unclaimed_views+1)%?1, total_views=total_views+1 WHERE id=?3").bind(BATCH, RATE, f.uid),
       db.prepare("INSERT INTO post_views(post_id,views) VALUES(?,1) ON CONFLICT(post_id) DO UPDATE SET views=views+1").bind(tk.p)]);
@@ -271,7 +355,11 @@ async function userApi(req, env, path, m, body) {
     await db.prepare("UPDATE users SET bkash=? WHERE id=?").bind(n, f.uid).run(); return json({ me: pub(await getMe()) });
   }
   if (path === "/withdraw" && m === "POST") {
-    const amt = Math.round(Number(body.amount) * 100); if (!Number.isFinite(amt) || amt < MIN_WD) fail(400, "min_amount");
+    const premium = isPremium(me), amt = Math.round(Number(body.amount) * 100);
+    // Keep the original free-plan validation response; premium only removes the minimum.
+    if (!Number.isFinite(amt)) fail(400, premium ? "bad_amount" : "min_amount");
+    if (!premium && amt < MIN_WD) fail(400, "min_amount");
+    if (premium && (!Number.isSafeInteger(amt) || amt <= 0)) fail(400, "bad_amount");
     if (me.banned) fail(403, "banned"); if (!/^01\d{9}$/.test(me.bkash || "")) fail(400, "no_bkash");
     const r = await db.batch([
       db.prepare("UPDATE users SET balance=balance-?1 WHERE id=?2 AND balance>=?1 AND banned=0").bind(amt, f.uid),
@@ -282,7 +370,13 @@ async function userApi(req, env, path, m, body) {
   }
   if (path === "/stats") {
     const from = new Date(Date.now() + 6 * 36e5 - 29 * 864e5).toISOString().slice(0, 10);
-    return json({ days: (await db.prepare("SELECT day, COUNT(*) AS v FROM daily_views WHERE uid=? AND day>=? GROUP BY day").bind(f.uid, from).all()).results });
+    const [daily, repeats] = await Promise.all([
+      db.prepare("SELECT day, COUNT(*) AS v FROM daily_views WHERE uid=? AND day>=? GROUP BY day").bind(f.uid, from).all(),
+      db.prepare("SELECT day, COUNT(*) AS v FROM premium_views WHERE uid=? AND day>=? GROUP BY day").bind(f.uid, from).all()
+    ]);
+    const counts = new Map();
+    for (const r of [...daily.results, ...repeats.results]) counts.set(r.day, (counts.get(r.day) || 0) + r.v);
+    return json({ days: [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([day, v]) => ({ day, v })) });
   }
   if (path === "/withdrawals") return json({ rows: (await db.prepare("SELECT amount,bkash,status,created_at FROM withdrawals WHERE uid=? ORDER BY rowid DESC LIMIT 50").bind(f.uid).all()).results });
   fail(404, "not_found");
@@ -301,9 +395,11 @@ async function adminApi(req, env, path, m, body, url) {
   if (!s || s.e < Date.now()) fail(401, "admin_required");
 
   if (path === "/admin/data") {
+    await expirePremium(db);
     const q = async sql => (await db.prepare(sql).all()).results;
     return json({
-      users: await q("SELECT id,email,name,mobile,age,bkash,balance,total_views,banned,sec_question FROM users ORDER BY rowid DESC"),
+      users: await q("SELECT id,unique_id,email,name,mobile,age,bkash,balance,total_views,banned,sec_question,plan,premium_expires FROM users ORDER BY rowid DESC"),
+      subscriptions: await q("SELECT s.id,s.uid,s.email,s.amount,s.duration_days,s.bkash_number,s.transaction_id,s.status,s.created_at,s.reviewed_at,u.name AS user_name,u.mobile AS user_mobile,COALESCE(NULLIF(s.unique_id,''),u.unique_id) AS unique_id FROM subscriptions s LEFT JOIN users u ON u.id=s.uid ORDER BY s.rowid DESC LIMIT 300"),
       posts: await q("SELECT p.id,p.title,p.category,p.image,p.content,COALESCE(v.views,0) AS views FROM posts p LEFT JOIN post_views v ON v.post_id=p.id ORDER BY p.rowid DESC"),
       withdrawals: await q("SELECT id,email,bkash,amount,status,created_at FROM withdrawals ORDER BY rowid DESC LIMIT 300"),
       banners: await q("SELECT id,title,subtitle,image,mobile_image,cta_label,cta_target,active,ord FROM hero_banners ORDER BY ord ASC, rowid DESC"),
@@ -346,6 +442,35 @@ async function adminApi(req, env, path, m, body, url) {
     }
     return json({ added: n });
   }
+  if (path === "/admin/subscription" && m === "POST") {
+    const id = String(body.id || "");
+    const sub = await db.prepare("SELECT * FROM subscriptions WHERE id=?").bind(id).first();
+    if (!sub || sub.status !== "Pending") fail(400, "subscription_not_pending");
+    if (body.action === "approve") {
+      const u = await db.prepare("SELECT * FROM users WHERE id=?").bind(sub.uid).first();
+      if (!u) fail(404, "no_account");
+      const now = Date.now();
+      // Change the plan and review status together. The expiry expression reads the
+      // current row at execution time so concurrent renewals cannot both reuse an old base.
+      const reviewed = new Date(now).toISOString();
+      const review = await db.batch([
+        db.prepare("UPDATE subscriptions SET status='Approved',reviewed_at=? WHERE id=? AND status='Pending' AND EXISTS (SELECT 1 FROM users WHERE id=?)").bind(reviewed, id, sub.uid),
+        db.prepare(`UPDATE users SET plan='premium',premium_expires=CASE
+          WHEN plan='premium' AND premium_expires>? THEN premium_expires+?
+          ELSE ?+? END WHERE id=? AND (SELECT changes())>0`)
+          .bind(now, PREMIUM_MS, now, PREMIUM_MS, sub.uid)
+      ]);
+      if (!review[0].meta.changes || !review[1].meta.changes) fail(400, "subscription_not_pending");
+      const fresh = await db.prepare("SELECT premium_expires FROM users WHERE id=?").bind(sub.uid).first();
+      return json({ ok: true, premiumExpires: fresh.premium_expires });
+    }
+    if (body.action === "reject") {
+      const r = await db.prepare("UPDATE subscriptions SET status='Rejected',reviewed_at=? WHERE id=? AND status='Pending'").bind(new Date().toISOString(), id).run();
+      if (!r.meta.changes) fail(400, "subscription_not_pending");
+      return json({ ok: true });
+    }
+    fail(400, "bad_action");
+  }
   if (path === "/admin/withdraw" && m === "POST") {
     const id = String(body.id || "");
     if (body.action === "approve") await db.prepare("UPDATE withdrawals SET status='Approved' WHERE id=? AND status='Pending'").bind(id).run();
@@ -360,6 +485,17 @@ async function adminApi(req, env, path, m, body, url) {
     if (body.balance !== undefined) { const b = Math.round(Number(body.balance) * 100); if (!Number.isFinite(b) || b < 0) fail(400, "bad_amount"); await db.prepare("UPDATE users SET balance=? WHERE id=?").bind(b, id).run(); }
     if (body.password !== undefined) { const np = String(body.password); if (!pwOk(np)) fail(400, "weak_password"); await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(await hashPw(np), id).run(); }
     if (body.banned !== undefined) await db.prepare("UPDATE users SET banned=? WHERE id=?").bind(body.banned ? 1 : 0, id).run();
+    if (body.plan !== undefined) {
+      const target = await db.prepare("SELECT * FROM users WHERE id=?").bind(id).first();
+      if (!target) fail(404, "no_account");
+      if (body.plan === "free") await db.prepare("UPDATE users SET plan='free',premium_expires=NULL WHERE id=?").bind(id).run();
+      else if (body.plan === "premium") {
+        const now = Date.now();
+        await db.prepare(`UPDATE users SET plan='premium',premium_expires=CASE
+          WHEN plan='premium' AND premium_expires>? THEN premium_expires+?
+          ELSE ?+? END WHERE id=?`).bind(now, PREMIUM_MS, now, PREMIUM_MS, id).run();
+      } else fail(400, "bad_plan");
+    }
     return json({ ok: true });
   }
   fail(404, "not_found");

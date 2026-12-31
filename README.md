@@ -11,6 +11,7 @@ Content-view reward website. **No Firebase.** Everything is on GitHub + Cloudfla
 wrangler.jsonc     (Cloudflare settings: edit name + database_id)
 schema.sql         (database tables)
 00-reset-old.sql   (only if you ran an older schema before)
+01-migrate.sql ... 04-migrate.sql  (one-time upgrades for existing D1 databases)
 src/worker.js      (server / API)
 public/            (index.html, admin.html, style.css, app.js, admin.js, seed.js, site-config.js)
 ```
@@ -26,8 +27,12 @@ public/            (index.html, admin.html, style.css, app.js, admin.js, seed.js
 - Sign up needs: name, mobile, gender, birthday (age auto), email, password (8+ chars, letters + numbers), image captcha (checked on the server, single use), terms.
 - Minimum age 18 (`MIN_AGE` in `src/worker.js` and `public/site-config.js`).
 - Passwords are hashed (PBKDF2-SHA256). Login sessions are HttpOnly cookies (30 days). 8 wrong logins lock that email for 15 minutes. Changing/resetting a password logs out old sessions.
-- A view counts only when the server confirms 8 seconds passed (signed ticket), one view per article per day. Every 200 views adds 0.15 BDT.
-- Withdrawals: min 10 BDT, needs a saved bKash number. Balance is deducted at request; Reject refunds; Approve means you sent the bKash payment manually.
+- A free view counts only when the server confirms 8 seconds passed (signed, single-use ticket), with one earning view per article per day. Every 200 views adds 0.15 BDT. Premium reading sessions can count repeatedly; the separate raw page-view counter is unchanged.
+- Withdrawals: free users need a minimum of 10 BDT; Premium users can request any positive finite amount. Both need a saved bKash number and sufficient balance. Balance is deducted at request; Reject refunds; Approve means you sent the bKash payment manually.
+- Every profile has a stable `SH-` + 8-digit unique ID. Old profiles are backfilled automatically by the Worker; the explicit migration is `04-migrate.sql`.
+- **Premium:** submit the bKash Transaction ID, bKash number, and exactly **650 Tk** in Profile → Premium. Applications are stored as **65000 paisa** for **365 days** and remain Pending until an admin reviews them. A pending application blocks another pending application, and a Transaction ID cannot be reused.
+- **Admin review:** open Admin → Premium to search/filter applications and Approve or Reject them. Approval activates Premium for 365 days, or extends an existing active Premium plan by 365 days (renewal). Rejection leaves the current plan unchanged. Admin → Users also provides trusted controls to grant/renew Premium or return a user to Free.
+- Premium expiry is applied lazily on API requests; an expired plan returns to Free and loses the premium reading/withdrawal rules.
 - Forgot password: **no email needed.** At sign-up every account also picks a security question and gives an answer. On the login dialog the visitor taps "পাসওয়ার্ড ভুলে গেছেন?", enters their email, the site shows their question, they answer it (5 wrong answers = 15 min lock) and then set a new password.
 - Answers are normalised (trim, collapse spaces, lowercase) and hashed with the same PBKDF2 as passwords — the answer is never stored or shown in plain text.
 - The reset ticket is short-lived (15 min) and single-use: it is tied to the current password hash, so it dies as soon as the password changes.
@@ -58,8 +63,11 @@ public/            (index.html, admin.html, style.css, app.js, admin.js, seed.js
 অ্যাডমিন প্যানেলে নতুন "হিরো ব্যানার" ট্যাব যোগ হয়েছে।
 
 ## মাইগ্রেশন (আগে থেকে চলা ডাটাবেস)
-যদি আপনার ডাটাবেস আগে থেকেই চলছে, তবে `schema.sql` চালানোর আগে `01-migrate.sql`, `02-migrate.sql` ও `03-migrate.sql` চালিয়ে নিন (`avatar`, হিরো ব্যানারের `mobile_image`, সিকিউরিটি প্রশ্নের `sec_question`/`sec_answer` কলাম, `uploads` ও `reset_fails` টেবিল যোগ করবে)। নতুন ডাটাবেসে শুধু `schema.sql` চালালেই হবে।
-(Worker চালু হওয়ার সময় এই কলাম/টেবিল এমনিতেও যোগ করে নেয়, তাই মাইগ্রেশন ফাইল চালানো ঐচ্ছিক।)
+যদি আপনার ডাটাবেস আগে থেকেই চলছে, তবে `schema.sql` চালানোর আগে `01-migrate.sql`, `02-migrate.sql`, `03-migrate.sql` ও **নতুন `04-migrate.sql`** ধাপে ধাপে একবার চালিয়ে নিন। এগুলো আগের কলাম/টেবিল যোগ করে এবং পুরোনো প্রোফাইলের জন্য `SH-########` Unique ID তৈরি করে; প্রিমিয়াম সাবস্ক্রিপশন, reading-ticket ও premium-view টেবিলও তৈরি করে। **04-migrate.sql-এ `ALTER TABLE ... ADD COLUMN` রয়েছে, তাই এটি একই ডাটাবেসে বারবার চালাবেন না।**
+নতুন ডাটাবেসে শুধু `schema.sql` চালালেই হবে। Worker চালু হওয়ার সময়েও প্রয়োজনীয় কলাম/টেবিল এবং Missing, malformed বা duplicate Unique ID backfill নিজে যোগ/সংশোধন করে, তাই মাইগ্রেশন ফাইল চালানো ঐচ্ছিক—তবে explicit upgrade করতে চাইলে উপরের ক্রমটি অনুসরণ করুন।
+
+### প্রিমিয়াম রিভিউ ও পেমেন্ট
+ব্যবহারকারী প্রোফাইল থেকে ৬৫০ টাকা/৩৬৫ দিনের bKash আবেদন জমা দেয়। অ্যাডমিন প্যানেলের **Premium** ট্যাবে Transaction ID, bKash নম্বর, পরিমাণ ও স্ট্যাটাস দেখে অনুমোদন/বাতিল করতে পারে। অনুমোদন হলে ৩৬৫ দিনের জন্য প্রিমিয়াম সক্রিয় হয় (সক্রিয় থাকলে রিনিউ হয়); বাতিল হলে বর্তমান প্ল্যান অপরিবর্তিত থাকে। ফ্রি ইউজারের দিনে একটি কনটেন্ট একবার আয়ের ভিউ এবং ১০ টাকার ন্যূনতম উইথড্র নিয়ম অপরিবর্তিত; প্রিমিয়াম ইউজার positive finite পরিমাণ উইথড্র করতে পারে, কিন্তু সংরক্ষিত bKash নম্বর ও পর্যাপ্ত ব্যালেন্স লাগবে।
 
 ## Backup
 D1 > your database > Time Travel (restore recent states), or run `wrangler d1 export shohojay-db --remote --output=backup.sql`.
