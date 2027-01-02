@@ -654,6 +654,94 @@ function premiumPanelHTML(p, subscriptions) {
   </section>`;
 }
 
+/* An illustrated Bangladeshi riverside at sunrise for the profile cover: river, boat,
+   coconut palms, village huts, birds and floating light. Everything that moves is
+   animated from style.css (.ph-scene …) and frozen by prefers-reduced-motion. */
+const phCoverScene = () => `<svg class="ph-scene" viewBox="0 0 900 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="phsSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c0649"/><stop offset=".22" stop-color="#3b1587"/><stop offset=".4" stop-color="#6d28d9"/><stop offset=".5" stop-color="#a855f7"/><stop offset=".545" stop-color="#d97706"/><stop offset=".58" stop-color="#fcd34d"/><stop offset="1" stop-color="#fde68a"/></linearGradient>
+    <linearGradient id="phsWater" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset=".12" stop-color="#fbbf24"/><stop offset=".34" stop-color="#c084fc"/><stop offset=".62" stop-color="#7c3aed"/><stop offset="1" stop-color="#2b0d78"/></linearGradient>
+    <radialGradient id="phsGlow"><stop offset="0" stop-color="#fffbeb" stop-opacity=".9"/><stop offset=".38" stop-color="#fcd34d" stop-opacity=".5"/><stop offset="1" stop-color="#f59e0b" stop-opacity="0"/></radialGradient>
+    <radialGradient id="phsSun"><stop offset="0" stop-color="#fffbeb"/><stop offset=".7" stop-color="#fde68a"/><stop offset="1" stop-color="#fbbf24"/></radialGradient>
+    <g id="phsPalm">
+      <path d="M0 0C1-26 4-54 9-78c2-8 3-13 6-18" stroke="#12052f" stroke-width="5" stroke-linecap="round" fill="none"/>
+      <g fill="#12052f">
+        <path d="M15-97c-13-9-30-10-41 0 14-1 26 2 37 7z"/>
+        <path d="M15-97c-4-14-16-24-29-25 10 10 18 17 24 27z"/>
+        <path d="M15-97c9-11 23-16 37-11-12 5-21 10-29 18z"/>
+        <path d="M15-97c13-3 26 4 33 14-13-4-22-4-31 0z"/>
+        <path d="M15-97c-4 12-13 21-25 23 9-9 14-19 19-25z"/>
+        <path d="M15-97c9 5 16 14 16 25-6-10-10-15-19-20z"/>
+      </g>
+      <circle cx="20" cy="-90" r="3.4" fill="#12052f"/><circle cx="11" cy="-92" r="3.4" fill="#12052f"/>
+    </g>
+    <g id="phsBoat">
+      <path d="M-1 0v-52" stroke="#1b0842" stroke-width="3" stroke-linecap="round"/>
+      <path d="M3-54c25 9 37 31 30 47H3z" fill="#fef3c7" opacity=".93"/>
+      <path d="M3-54h14l-14 7z" fill="#f59e0b"/>
+      <path d="M-42 0h84l-14 13H-28z" fill="#1b0842"/>
+    </g>
+  </defs>
+  <rect width="900" height="220" fill="url(#phsSky)"/>
+  <circle cx="622" cy="84" r="70" fill="url(#phsGlow)"/>
+  <g class="ph-rays" stroke="#fde68a" stroke-width="2.4" stroke-linecap="round" opacity=".45">
+    <path d="M622 12v-10"/><path d="M650 84h10"/><path d="M594 84h-10"/>
+    <path d="M642 64l7-7"/><path d="M602 64l-7-7"/><path d="M642 104l7 7"/><path d="M602 104l-7 7"/>
+  </g>
+  <circle class="ph-sun" cx="622" cy="84" r="20" fill="url(#phsSun)"/>
+  <g class="ph-cloud" style="--d:0s" fill="#ffffff" opacity=".26"><ellipse cx="212" cy="52" rx="21" ry="10"/><ellipse cx="238" cy="46" rx="25" ry="13"/><ellipse cx="266" cy="53" rx="18" ry="9"/><rect x="200" y="51" width="80" height="11" rx="5.5"/></g>
+  <g class="ph-cloud" style="--d:-7s" fill="#ffffff" opacity=".2"><ellipse cx="418" cy="72" rx="16" ry="8"/><ellipse cx="438" cy="67" rx="19" ry="10"/><ellipse cx="459" cy="73" rx="14" ry="7"/><rect x="409" y="71" width="62" height="9" rx="4.5"/></g>
+  <g class="ph-cloud" style="--d:-14s" fill="#ffffff" opacity=".15"><ellipse cx="742" cy="38" rx="18" ry="9"/><ellipse cx="764" cy="33" rx="22" ry="11"/><ellipse cx="786" cy="39" rx="16" ry="8"/><rect x="731" y="37" width="70" height="10" rx="5"/></g>
+  <g stroke="#2a1258" stroke-width="2" fill="none" stroke-linecap="round" opacity=".7">
+    <g transform="translate(268 68)"><g class="ph-bird" style="--d:0s"><path d="M0 0q6-7 12 0"/><path d="M12 0q6-7 12 0"/></g></g>
+    <g transform="translate(310 52)"><g class="ph-bird" style="--d:-.4s"><path d="M0 0q5-6 10 0"/><path d="M10 0q5-6 10 0"/></g></g>
+    <g transform="translate(346 72)"><g class="ph-bird" style="--d:-.8s"><path d="M0 0q4-5 9 0"/><path d="M9 0q4-5 9 0"/></g></g>
+  </g>
+  <rect y="116" width="900" height="30" fill="#ffca7a" opacity=".22"/>
+  <path d="M0 132C62 118 112 108 172 113 232 118 258 103 318 106 378 109 416 123 472 119 522 116 562 101 622 104 682 107 722 122 782 125 832 128 870 124 900 122L900 140L0 140Z" fill="#0c6b60" opacity=".82"/>
+  <path d="M0 134C120 128 210 133 320 131 430 129 520 135 640 132 760 129 830 134 900 132L900 144L0 144Z" fill="#064e3b"/>
+  <g fill="#04352a">
+    <path d="M156 134v-10h24v10z"/><path d="M149 124 168 113l19 11z"/>
+    <path d="M540 134v-9h20v9z"/><path d="M534 125 550 115l16 10z"/>
+    <path d="M226 134v-7h16v7z"/><path d="M221 127 234 119l13 8z"/>
+    <circle cx="330" cy="130" r="6"/><circle cx="340" cy="128" r="7.5"/><circle cx="351" cy="131" r="5.5"/>
+    <circle cx="716" cy="131" r="6"/><circle cx="726" cy="129" r="7.5"/><circle cx="737" cy="132" r="5.5"/>
+  </g>
+  <rect x="0" y="140" width="900" height="80" fill="url(#phsWater)"/>
+  <g fill="#fffbeb">
+    <rect class="ph-glint" style="--d:0s" x="588" y="145" width="62" height="3" rx="1.5" opacity=".85"/>
+    <rect class="ph-glint" style="--d:-.8s" x="576" y="153" width="86" height="3" rx="1.5" opacity=".7"/>
+    <rect class="ph-glint" style="--d:-1.6s" x="598" y="161" width="46" height="3" rx="1.5" opacity=".55"/>
+    <rect class="ph-glint" style="--d:-2.4s" x="570" y="170" width="100" height="3" rx="1.5" opacity=".4"/>
+    <rect class="ph-glint" style="--d:-3.2s" x="592" y="180" width="58" height="3" rx="1.5" opacity=".28"/>
+    <rect class="ph-glint" style="--d:-4s" x="580" y="192" width="82" height="3" rx="1.5" opacity=".2"/>
+  </g>
+  <path class="ph-wave" d="M-40 152h1000" stroke="#fef3c7" stroke-width="1.8" stroke-linecap="round" fill="none" opacity=".26" stroke-dasharray="26 26"/>
+  <path class="ph-wave" style="animation-duration:13s" d="M-40 172h1000" stroke="#fef3c7" stroke-width="1.8" stroke-linecap="round" fill="none" opacity=".18" stroke-dasharray="20 34"/>
+  <path class="ph-wave" style="animation-duration:17s" d="M-40 196h1000" stroke="#fef3c7" stroke-width="1.8" stroke-linecap="round" fill="none" opacity=".18" stroke-dasharray="20 34"/>
+  <path class="ph-wave" style="animation-duration:21s" d="M-40 212h1000" stroke="#e9d5ff" stroke-width="1.8" stroke-linecap="round" fill="none" opacity=".13" stroke-dasharray="14 40"/>
+  <g transform="translate(318 166)"><g class="ph-boat" style="--d:0s"><use href="#phsBoat"/></g></g>
+  <g transform="translate(712 190) scale(.58)"><g class="ph-boat" style="--d:-1.6s"><use href="#phsBoat"/></g></g>
+  <path d="M0 220v-18c60-7 116 5 186-1s140-9 232 0 152 8 232-1 96 2 250 2v18z" fill="#0d0326"/>
+  <g transform="translate(196 226) scale(.86)"><g class="ph-sway" style="--d:0s"><use href="#phsPalm"/></g></g>
+  <g transform="translate(258 228) scale(.6)"><g class="ph-sway" style="--d:-1.4s"><use href="#phsPalm"/></g></g>
+  <g transform="translate(700 226) scale(.9)"><g class="ph-sway" style="--d:-2.2s"><use href="#phsPalm"/></g></g>
+  <g transform="translate(758 228) scale(.58)"><g class="ph-sway" style="--d:-3s"><use href="#phsPalm"/></g></g>
+  <g transform="translate(56 226) scale(.72)"><g class="ph-sway" style="--d:-.7s"><use href="#phsPalm"/></g></g>
+  <g transform="translate(852 226) scale(.7)"><g class="ph-sway" style="--d:-2.6s"><use href="#phsPalm"/></g></g>
+  <g stroke="#0d0326" stroke-width="2.4" fill="none" stroke-linecap="round">
+    <path d="M372 220c-2-11 1-18 5-24"/><path d="M382 220c1-10 4-16 10-21"/>
+    <path d="M556 220c-2-10 0-18 4-24"/><path d="M570 220c1-9 5-15 11-19"/>
+  </g>
+  <g>
+    <g transform="translate(300 40)"><circle class="ph-mote" fill="#fffbeb" style="--d:0s" r="1.8"/></g>
+    <g transform="translate(372 92)"><circle class="ph-mote" fill="#fffbeb" style="--d:-2.5s" r="1.4"/></g>
+    <g transform="translate(520 60)"><circle class="ph-mote" fill="#fffbeb" style="--d:-4.2s" r="1.6"/></g>
+    <g transform="translate(690 74)"><circle class="ph-mote" fill="#fffbeb" style="--d:-6s" r="1.2"/></g>
+    <g transform="translate(812 56)"><circle class="ph-mote" fill="#fffbeb" style="--d:-7.4s" r="1.5"/></g>
+  </g>
+</svg>`;
+
 async function renderProfile() {
   if (!user) { openAuth("login"); return; }
   let subscriptions = [];
@@ -673,28 +761,32 @@ async function renderProfile() {
   const created = (p.created_at || "").slice(0, 10) || "-";
   const avHTML = (cls) => av ? `<img class="${cls}" src="${esc(av)}" alt="">` : `<span class="${cls} letter">${esc((p.name || "?").trim()[0] || "?")}</span>`;
   const row = (label, value, cls = "") => `<div class="kv2"><span class="k">${esc(label)}</span><span class="v num ${cls}">${value}</span></div>`;
+  // name is animated word by word — words (not letters) keep Bangla conjuncts shaping correctly
+  const nameWords = (p.name || T("profile")).trim().split(/\s+/).filter(Boolean);
+  const nameHTML = (nameWords.length ? nameWords : [T("profile")]).map((w, i) => `<span class="ph-wd" aria-hidden="true" style="--i:${i}">${esc(w)}</span>`).join("");
+  const chips = [
+    `<span class="flag" aria-hidden="true">🇧🇩</span>${esc(T("bangladesh"))}`,
+    p.mobile ? `${phoneIcon}<span class="num">${esc(p.mobile)}</span>` : "",
+    p.gender ? `${esc(p.gender)}` : "",
+    p.age != null ? `${esc(T("age"))} <span class="num">${num(p.age)}</span>` : "",
+    `${calIcon}${esc(T("memberSince"))}: <span class="num">${num(created)}</span>`
+  ].filter(Boolean).map((c, i) => `<span class="ph-mi" style="--i:${i}">${c}</span>`).join("");
   $("view").innerHTML = `
     <div class="prof-hero">
-      <div class="ph-cover"></div>
+      <div class="ph-cover">${phCoverScene()}</div>
       <div class="ph-main">
-        ${avHTML("avatar ph-av")}
+        <div class="ph-avwrap">${avHTML("avatar ph-av")}</div>
         <div class="ph-info">
-          <div class="ph-namerow"><h1>${esc(p.name || T("profile"))}</h1>${planBadge(p)}${p.banned ? `<span class="ph-ban">${esc(T("banned"))}</span>` : ""}</div>
+          <div class="ph-namerow"><h1 class="ph-name" aria-label="${esc(nameWords.join(" "))}">${nameHTML}</h1>${planBadge(p)}${p.banned ? `<span class="ph-ban">${esc(T("banned"))}</span>` : ""}</div>
           <p class="ph-email num">${mailIcon}<span>${esc(p.email || "")}</span></p>
-          <div class="ph-meta">
-            <span class="ph-mi"><span class="flag" aria-hidden="true">🇧🇩</span>${esc(T("bangladesh"))}</span>
-            ${p.mobile ? `<span class="ph-mi">${phoneIcon}<span class="num">${esc(p.mobile)}</span></span>` : ""}
-            ${p.gender ? `<span class="ph-mi">${esc(p.gender)}</span>` : ""}
-            ${p.age != null ? `<span class="ph-mi">${esc(T("age"))} <span class="num">${num(p.age)}</span></span>` : ""}
-            <span class="ph-mi">${calIcon}${esc(T("memberSince"))}: <span class="num">${num(created)}</span></span>
-          </div>
+          <div class="ph-meta">${chips}</div>
         </div>
       </div>
     </div>
     <div class="mini-stats">
-      <div class="card mst"><small>${esc(T("balance"))}</small><b class="num">${tk(p.balance)}</b></div>
-      <div class="card mst"><small>${esc(T("totalEarned"))}</small><b class="num">${tk(p.totalEarned)}</b></div>
-      <div class="card mst"><small>${esc(T("totalViews"))}</small><b class="num">${num(p.totalViews || 0)}</b></div>
+      <div class="card mst" style="--i:0"><small>${esc(T("balance"))}</small><b class="num">${tk(p.balance)}</b></div>
+      <div class="card mst" style="--i:1"><small>${esc(T("totalEarned"))}</small><b class="num">${tk(p.totalEarned)}</b></div>
+      <div class="card mst" style="--i:2"><small>${esc(T("totalViews"))}</small><b class="num">${num(p.totalViews || 0)}</b></div>
     </div>
     <div class="two">
       <div class="card pad">
