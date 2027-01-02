@@ -162,7 +162,7 @@ footer .soc{display:flex;gap:12px;margin-top:10px}footer .soc a{display:inline-b
 .hero.carousel{position:relative;overflow:hidden;min-height:340px;padding:0}
 .hero.carousel .slide{position:absolute;inset:0;opacity:0;transition:opacity .6s;display:flex;align-items:center;color:#fff}
 .hero.carousel .slide.on{opacity:1}
-.simg{position:absolute;inset:0;background-size:cover;background-position:center}
+.simg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;border:0;display:block}
 .simg.d{display:block}.simg.m{display:none}
 .hero.carousel .inner{position:relative;z-index:1;max-width:1140px;margin:auto;padding:40px 34px;width:100%}
 .hero.carousel .inner h1{font-size:2.3rem;line-height:1.2;text-shadow:0 2px 12px rgba(0,0,0,.4)}
