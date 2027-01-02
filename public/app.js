@@ -42,9 +42,39 @@ let timer = null, openId = 0, capToken = "", chart = null, carouselTimer = null,
 let forgotEmail = "", forgotTicket = "";
 const viewState = { homePage: 0, catName: "all", catPage: 0 };
 
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+// One network attempt with a hard timeout, so a stalled request can never leave the UI
+// spinning forever (mobile networks drop requests silently all the time).
+async function apiOnce(path, o) {
+  const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const t = ctl ? setTimeout(() => { try { ctl.abort(); } catch { } }, o.timeout || 20000) : null;
+  try {
+    const r = await fetch("/api" + path, { method: o.method || "GET", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: o.body ? JSON.stringify(o.body) : undefined, signal: ctl ? ctl.signal : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(j.error || "error"), { code: j.error || "error", status: r.status });
+    return j;
+  } catch (e) {
+    // network failure / timeout / offline: mark it so the caller can decide to retry
+    if (!e.status) throw Object.assign(new Error("network_error"), { code: "network_error", status: 0 });
+    throw e;
+  } finally { if (t) clearTimeout(t); }
+}
+// Safe reads are retried twice with a short backoff. Writes are never repeated, so a
+// retry can never submit a withdrawal or a purchase twice.
 async function api(path, o = {}) {
-  const r = await fetch("/api" + path, { method: o.method || "GET", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: o.body ? JSON.stringify(o.body) : undefined });
-  const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || "error"), { code: j.error || "error", status: r.status }); return j;
+  const safe = !o.method || o.method === "GET";
+  const tries = o.retries ?? (safe ? 3 : 1);
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try { return await apiOnce(path, o); }
+    catch (e) {
+      last = e;
+      const transient = !e.status || e.status === 429 || e.status >= 500;
+      if (i === tries - 1 || !transient) throw e;
+      await sleepMs(300 * (i + 1));
+    }
+  }
+  throw last;
 }
 function toast(t, k = "ok") { const d = document.createElement("div"); d.className = "toast " + k; d.textContent = t; $("toasts").append(d); setTimeout(() => d.remove(), 3600); }
 const T = k => t(k, lang);
@@ -870,6 +900,87 @@ async function renderProfile() {
   };
 }
 
+/* Dashboard hero backdrop: a Bangladeshi village night — moon, palms, huts, rising
+   ৳ coins and twinkling stars. Motion lives in style.css (.dh-*) and is disabled by
+   prefers-reduced-motion. Pure decoration, so it is hidden from assistive tech. */
+const dashHeroScene = () => `<svg class="dh-scene" viewBox="0 0 900 160" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="dhsSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#150538"/><stop offset=".55" stop-color="#2a0b6e"/><stop offset="1" stop-color="#3f1690"/></linearGradient>
+    <radialGradient id="dhsGlow1"><stop offset="0" stop-color="#a855f7" stop-opacity=".45"/><stop offset="1" stop-color="#a855f7" stop-opacity="0"/></radialGradient>
+    <radialGradient id="dhsGlow2"><stop offset="0" stop-color="#38bdf8" stop-opacity=".28"/><stop offset="1" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+    <radialGradient id="dhsMoon"><stop offset="0" stop-color="#fff7d6" stop-opacity=".55"/><stop offset="1" stop-color="#fff7d6" stop-opacity="0"/></radialGradient>
+    <linearGradient id="dhsCoin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
+    <g id="dhsPalm">
+      <path d="M0 0C1-22 4-46 8-66c2-7 3-11 5-15" stroke="#0d0326" stroke-width="5" stroke-linecap="round" fill="none"/>
+      <g fill="#0d0326">
+        <path d="M13-82c-11-8-25-9-35 0 12-1 22 1 31 6z"/>
+        <path d="M13-82c-3-12-14-20-25-21 9 8 15 14 20 23z"/>
+        <path d="M13-82c8-9 19-14 31-9-10 4-18 8-25 15z"/>
+        <path d="M13-82c11-2 22 3 28 12-11-3-19-3-26 0z"/>
+        <path d="M13-82c-4 10-11 17-21 20 8-8 12-13 16-21z"/>
+        <path d="M13-82c8 4 13 12 14 21-5-8-9-13-16-17z"/>
+      </g>
+    </g>
+  </defs>
+  <rect width="900" height="160" fill="url(#dhsSky)"/>
+  <ellipse class="dh-glow" style="--d:0s" cx="720" cy="120" rx="170" ry="110" fill="url(#dhsGlow1)"/>
+  <ellipse class="dh-glow" style="--d:-6s" cx="260" cy="30" rx="150" ry="100" fill="url(#dhsGlow2)"/>
+  <circle cx="768" cy="38" r="46" fill="url(#dhsMoon)"/>
+  <circle class="dh-moon" cx="768" cy="38" r="14" fill="#fff7d6" opacity=".92"/>
+  <g fill="#ffffff">
+    <circle class="dh-star" style="--d:0s" cx="180" cy="34" r="1.6" opacity=".8"/>
+    <circle class="dh-star" style="--d:-1.1s" cx="248" cy="62" r="1.2" opacity=".6"/>
+    <circle class="dh-star" style="--d:-2.2s" cx="330" cy="26" r="1.8" opacity=".85"/>
+    <circle class="dh-star" style="--d:-.6s" cx="392" cy="70" r="1.2" opacity=".55"/>
+    <circle class="dh-star" style="--d:-3.1s" cx="470" cy="30" r="1.5" opacity=".75"/>
+    <circle class="dh-star" style="--d:-1.7s" cx="540" cy="58" r="1.1" opacity=".5"/>
+    <circle class="dh-star" style="--d:-2.7s" cx="606" cy="22" r="1.7" opacity=".8"/>
+    <circle class="dh-star" style="--d:-4s" cx="660" cy="62" r="1.2" opacity=".6"/>
+    <circle class="dh-star" style="--d:-.9s" cx="712" cy="18" r="1.4" opacity=".7"/>
+    <circle class="dh-star" style="--d:-3.6s" cx="836" cy="76" r="1.6" opacity=".65"/>
+  </g>
+  <g fill="#ffe9a8">
+    <path class="dh-spark" style="--d:-.4s" d="M352 44l1.9 5.1L359 51l-5.1 1.9L352 58l-1.9-5.1L345 51l5.1-1.9z"/>
+    <path class="dh-spark" style="--d:-2.4s" d="M700 34l1.9 5.1L707 41l-5.1 1.9L700 48l-1.9-5.1L693 41l5.1-1.9z"/>
+    <path class="dh-spark" style="--d:-4.6s" d="M486 20l1.5 4L491 25.5l-3.5 1.5L486 31l-1.5-4L481 25.5l3.5-1.5z"/>
+  </g>
+  <path d="M0 160v-32c70-13 128 5 208-3s158-15 248-3 150 15 240 3 132-9 204-1v36z" fill="#1b0742"/>
+  <path d="M0 160v-18c80-8 150 4 240-2s170-8 260 2 160 6 240-2 120-2 160 0v20z" fill="#0d0326"/>
+  <g fill="#0d0326">
+    <path d="M262 128v-9h20v9z"/><path d="M256 119 271 109l15 10z"/>
+    <path d="M612 128v-8h17v8z"/><path d="M607 120 620 111l13 9z"/>
+  </g>
+  <g transform="translate(120 142) scale(.95)"><g class="dh-sway" style="--d:0s"><use href="#dhsPalm"/></g></g>
+  <g transform="translate(184 146) scale(.66)"><g class="dh-sway" style="--d:-1.6s"><use href="#dhsPalm"/></g></g>
+  <g transform="translate(846 144)"><g class="dh-sway" style="--d:-.8s"><use href="#dhsPalm"/></g></g>
+  <g transform="translate(792 148) scale(.62)"><g class="dh-sway" style="--d:-2.4s"><use href="#dhsPalm"/></g></g>
+  <g>
+    <g transform="translate(430 104)"><g class="dh-coin" style="--d:0s"><circle r="15" fill="url(#dhsCoin)"/><circle r="15" fill="none" stroke="#b45309" stroke-opacity=".35"/><text y="6" text-anchor="middle" font-family="Inter,'Hind Siliguri',sans-serif" font-weight="700" font-size="16" fill="#7c2d12">৳</text></g></g>
+    <g transform="translate(520 66)"><g class="dh-coin" style="--d:-2.2s"><circle r="11" fill="url(#dhsCoin)"/><text y="4" text-anchor="middle" font-family="Inter,'Hind Siliguri',sans-serif" font-weight="700" font-size="12" fill="#7c2d12">৳</text></g></g>
+    <g transform="translate(604 112)"><g class="dh-coin" style="--d:-4.1s"><circle r="13" fill="url(#dhsCoin)"/><circle r="13" fill="none" stroke="#b45309" stroke-opacity=".3"/><text y="5" text-anchor="middle" font-family="Inter,'Hind Siliguri',sans-serif" font-weight="700" font-size="14" fill="#7c2d12">৳</text></g></g>
+    <g transform="translate(672 78)"><g class="dh-coin" style="--d:-3s"><circle r="9" fill="url(#dhsCoin)"/><text y="3.5" text-anchor="middle" font-family="Inter,'Hind Siliguri',sans-serif" font-weight="700" font-size="10" fill="#7c2d12">৳</text></g></g>
+  </g>
+</svg>`;
+const prefersReduced = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
+// Count a number up from zero. Purely cosmetic: the final value is set synchronously
+// when motion is reduced, and the markup already contains the real number.
+function countUp(el, to, fmt, ms = 850) {
+  if (!el) return;
+  const target = Number(to) || 0;
+  if (prefersReduced() || !Number.isFinite(target) || target <= 0) { el.textContent = fmt(target); return; }
+  let raf = 0;
+  const t0 = performance.now();
+  const tick = now => {
+    const p = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmt(Math.round(target * e));
+    if (p < 1) raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  // guarantee the exact final value even if the last frame is dropped (background tab)
+  setTimeout(() => { try { el.textContent = fmt(target); } catch { } }, ms + 80);
+  return () => cancelAnimationFrame(raf);
+}
+
 /* ---------------- dashboard ---------------- */
 async function renderDash() {
   if (!user) { openAuth("login"); return; }
@@ -882,24 +993,29 @@ async function renderDash() {
   const avHTML = av ? `<img class="d-av" src="${esc(av)}" alt="">` : `<span class="d-av letter">${esc((profile.name || "?").trim()[0] || "?")}</span>`;
   const premium = !!profile.isPremium;
   $("view").innerHTML = `
-    <div class="dash-top">
-      <div class="dt-l">${avHTML}<div><h1>${esc(T("welcome"))}, ${esc((profile.name || T("friend")).split(" ")[0])}!</h1><p class="sub">${esc(T("wallet"))} · <span class="num">${esc(profile.email || "")}</span></p></div></div>
-      <div class="dash-actions">${planBadge(profile)}<a class="btn ghost sm" href="#/profile" data-link="profile">${esc(T("profile"))}</a></div>
-    </div>
+  <div class="dash">
+    <section class="dash-hero">
+      ${dashHeroScene()}
+      <div class="dh-veil" aria-hidden="true"></div>
+      <div class="dash-top">
+        <div class="dt-l"><span class="dh-avwrap">${avHTML}</span><div class="dh-txt"><h1>${esc(T("welcome"))}, ${esc((profile.name || T("friend")).split(" ")[0])}!</h1><p class="sub">${esc(T("wallet"))} · <span class="num">${esc(profile.email || "")}</span></p></div></div>
+        <div class="dash-actions">${planBadge(profile)}<a class="btn ghost sm dh-prof" href="#/profile" data-link="profile"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg><span>${esc(T("profile"))}</span></a></div>
+      </div>
+    </section>
     <div class="walletx">
       <div class="wx-l">
         <small>${esc(T("balance"))}</small>
-        <b class="num">${tk(profile.balance)}</b>
-        <div class="wx-meta"><span>${esc(T("totalEarned"))} <b class="num">${tk(profile.totalEarned)}</b></span><span>${esc(T("totalViews"))} <b class="num">${num(profile.totalViews || 0)}</b></span></div>
+        <b class="num" id="wxBal">${tk(profile.balance)}</b>
+        <div class="wx-meta"><span>${esc(T("totalEarned"))} <b class="num" id="wxEarned">${tk(profile.totalEarned)}</b></span><span>${esc(T("totalViews"))} <b class="num" id="wxViews">${num(profile.totalViews || 0)}</b></span></div>
       </div>
-      <button type="button" class="btn or wx-btn" id="wxWd">${esc(T("withdraw"))}</button>
+      <button type="button" class="btn or wx-btn" id="wxWd"><span class="wx-btn-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6.5" width="19" height="11" rx="2.6"/><circle cx="12" cy="12" r="2.6"/><path d="M6 12h.01M18 12h.01"/></svg></span><span>${esc(T("withdraw"))}</span></button>
     </div>
     ${profile.hasSecQ ? "" : `<a class="notice" href="#/profile" data-link="profile"><div><b>${esc(T("secQTitle"))}</b><br>${esc(T("secQPrompt"))}</div><span class="narw">›</span></a>`}
     <div class="qgrid">
-      <a class="card qt" href="#/cat/all" data-link="content"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10.5 5 8.4 4.5 6 4.5c-1 0-2 .1-3 .4v13.6c1-.3 2-.4 3-.4 2.4 0 4.5.5 6 2 1.5-1.5 3.6-2 6-2 1 0 2 .1 3 .4V4.9c-1-.3-2-.4-3-.4-2.4 0-4.5.5-6 2Z"/><path d="M12 6.5v13.6"/></svg></span><span>${esc(T("start"))}</span></a>
-      <a class="card qt" href="#/how" data-link="how"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 0 1 4.8.8c0 1.6-2.4 2-2.4 3.4"/><circle cx="12" cy="16.8" r=".2"/></svg></span><span>${esc(T("how"))}</span></a>
-      <button type="button" class="card qt" id="qaWd"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16.5 15h.01"/></svg></span><span>${esc(T("withdraw"))}</span></button>
-      <a class="card qt" href="#/profile" data-link="profile"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg></span><span>${esc(T("profile"))}</span></a>
+      <a class="card qt" style="--i:0" href="#/cat/all" data-link="content"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10.5 5 8.4 4.5 6 4.5c-1 0-2 .1-3 .4v13.6c1-.3 2-.4 3-.4 2.4 0 4.5.5 6 2 1.5-1.5 3.6-2 6-2 1 0 2 .1 3 .4V4.9c-1-.3-2-.4-3-.4-2.4 0-4.5.5-6 2Z"/><path d="M12 6.5v13.6"/></svg></span><span>${esc(T("start"))}</span></a>
+      <a class="card qt" style="--i:1" href="#/how" data-link="how"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 0 1 4.8.8c0 1.6-2.4 2-2.4 3.4"/><circle cx="12" cy="16.8" r=".2"/></svg></span><span>${esc(T("how"))}</span></a>
+      <button type="button" class="card qt" style="--i:2" id="qaWd"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16.5 15h.01"/></svg></span><span>${esc(T("withdraw"))}</span></button>
+      <a class="card qt" style="--i:3" href="#/profile" data-link="profile"><span class="qi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg></span><span>${esc(T("profile"))}</span></a>
     </div>
     <div class="stats" id="stats"></div>
     <div class="two">
@@ -908,19 +1024,33 @@ async function renderDash() {
     </div>
     <div class="two" style="margin-top:16px">
       <div class="card pad"><b class="cardtitle">${esc(T("bkashNum"))}</b><label for="bk">${esc(T("bkHint"))}</label><input id="bk" inputmode="numeric" maxlength="11" placeholder="01XXXXXXXXX"><button class="btn" style="margin-top:10px" id="saveBk">${esc(T("save"))}</button><div class="msg" id="bkMsg"></div></div>
-      <div class="card pad" id="wdcard"><b class="cardtitle">${esc(T("withdraw"))}</b> <small>${premium ? esc(T("premiumBenefitWithdraw")) : `(${esc(T("minwd"))}: ${tk(MIN_WITHDRAW * 100)})`}</small><label for="wAmt">${esc(T("amt"))}</label><input id="wAmt" type="number" min="${premium ? "0.01" : "10"}" step="0.01"><button class="btn or" style="margin-top:10px" id="wdBtn">${esc(T("wdReq"))}</button><div class="msg" id="wdMsg"></div></div>
+      <div class="card pad" id="wdcard"><b class="cardtitle">${esc(T("withdraw"))}</b> <small>${premium ? esc(T("premiumBenefitWithdraw")) : `(${esc(T("minwd"))}: ${tk(MIN_WITHDRAW * 100)})`}</small><label for="wAmt">${esc(T("amt"))}</label><input id="wAmt" type="number" min="${premium ? "0.01" : "10"}" step="0.01"><button class="btn or wd-go" style="margin-top:10px" id="wdBtn">${esc(T("wdReq"))}</button><div class="msg" id="wdMsg"></div></div>
     </div>
     <h2 class="sec">${esc(T("wdHist"))}</h2>
-    <div class="card tbl"><table><thead><tr><th>${esc(T("date"))}</th><th>${esc(T("amount"))}</th><th>${esc(T("bkashNum"))}</th><th>${esc(T("status"))}</th></tr></thead><tbody id="wdBody"></tbody></table></div>`;
+    <div class="card tbl"><table><thead><tr><th>${esc(T("date"))}</th><th>${esc(T("amount"))}</th><th>${esc(T("bkashNum"))}</th><th>${esc(T("status"))}</th></tr></thead><tbody id="wdBody"></tbody></table></div>
+  </div>`;
   bindAvatar($("view"), profile.name);
-  $("wxWd").onclick = () => { const el = $("wdcard"); el && el.scrollIntoView({ behavior: "smooth", block: "center" }); };
-  $("qaWd").onclick = () => { const el = $("wdcard"); el && el.scrollIntoView({ behavior: "smooth", block: "center" }); };
+  countUp($("wxBal"), profile.balance || 0, tk);
+  countUp($("wxEarned"), profile.totalEarned || 0, tk);
+  countUp($("wxViews"), profile.totalViews || 0, num);
+  // both withdraw entry points jump to the request form and flash it, so the user can
+  // see where they landed
+  const focusWithdraw = () => {
+    const el = $("wdcard"); if (!el) return;
+    el.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "center" });
+    el.classList.remove("wd-flash"); void el.offsetWidth; el.classList.add("wd-flash");
+    setTimeout(() => el.classList.remove("wd-flash"), 2400);
+    setTimeout(() => { const a = $("wAmt"); if (a) a.focus({ preventScroll: true }); }, 480);
+  };
+  $("wxWd").onclick = focusWithdraw;
+  $("qaWd").onclick = focusWithdraw;
   const un = profile.unclaimed || 0; $("progBar").style.width = (un / BATCH_VIEWS * 100) + "%"; $("progTxt").textContent = `${num(un)} / ${num(BATCH_VIEWS)} ${esc(T("views"))}`;
   $("bk").value = profile.bkash || "";
   const map = {}; s.days.forEach(d => map[d.day] = d.v);
   const sum = n => { let tt = 0; for (let i = 0; i < n; i++) { const d = new Date(); d.setDate(d.getDate() - i); tt += map[bdDay(d)] || 0; } return tt; };
   const stIcon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.6"/></svg>';
-  $("stats").innerHTML = [[T("todayV"), sum(1)], [T("weekV"), sum(7)], [T("monthV"), sum(30)], [T("totalViews"), profile.totalViews || 0]].map(([l, v]) => `<div class="card stat"><span class="stic">${stIcon}</span><small>${l}</small><b>${num(v)}</b><small>${esc(T("views"))} ${esc(T("approx"))} <span class="num">${tk(Math.round(v * PER_VIEW * 100))}</span></small></div>`).join("");
+  $("stats").innerHTML = [[T("todayV"), sum(1)], [T("weekV"), sum(7)], [T("monthV"), sum(30)], [T("totalViews"), profile.totalViews || 0]].map(([l, v], i) => `<div class="card stat" style="--i:${i}"><span class="stic">${stIcon}</span><small>${l}</small><b class="num" data-count="${v}">${num(v)}</b><small>${esc(T("views"))} ${esc(T("approx"))} <span class="num">${tk(Math.round(v * PER_VIEW * 100))}</span></small></div>`).join("");
+  $("stats").querySelectorAll("[data-count]").forEach((el, i) => countUp(el, Number(el.dataset.count) || 0, num, 700 + i * 110));
   const labels = [], data = [];
   for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); labels.push(bdDay(d).slice(5)); data.push(map[bdDay(d)] || 0); }
   if (chart) chart.destroy();

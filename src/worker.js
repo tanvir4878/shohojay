@@ -9,10 +9,91 @@ const json = (o, s = 200, h = {}) => new Response(JSON.stringify(o), { status: s
 class HttpErr extends Error { constructor(s, m) { super(m); this.s = s; } }
 const fail = (s, m) => { throw new HttpErr(s, m); };
 const today = () => new Date(Date.now() + 6 * 36e5).toISOString().slice(0, 10); // Bangladesh day (UTC+6)
+// ---------------------------- resilience helpers ----------------------------
+// D1/network blips are transient and worth one silent retry. Validation, auth and
+// business errors never are — retrying those could double-charge a wallet.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const isTransient = e => {
+  const msg = String((e && (e.message || e.code)) || e);
+  return /D1_ERROR|network|fetch|internal error|timed? ?out|locked|overloaded|too many|1101|1102|ECONN|socket|reset/i.test(msg);
+};
+async function withRetry(fn, tries = 2, wait = 60) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try { return await fn(); } catch (e) {
+      last = e;
+      if (i === tries - 1 || !isTransient(e)) throw e;
+      await sleep(wait * (i + 1));
+    }
+  }
+  throw last;
+}
+// One round trip instead of N: batched reads are the cheapest way to make the site
+// feel fast on a cold connection.
+const dbBatch = (db, stmts) => withRetry(() => db.batch(stmts));
+// Read-through edge cache for anonymous GET payloads (content + banners). Keeps the
+// site usable and fast even if D1 is momentarily saturated; admin writes purge it.
+const EDGE_TTL = 45;
+const cacheRequest = (request, path) => {
+  const u = new URL(request.url); u.pathname = path; u.search = "";
+  return new Request(u.toString(), { method: "GET" });
+};
+async function edgeCached(request, path, build) {
+  let cache = null;
+  try { cache = caches.default; } catch { cache = null; }
+  const key = cacheRequest(request, path);
+  if (cache) { try { const hit = await cache.match(key); if (hit) return hit; } catch { } }
+  const res = await build();
+  if (cache && res && res.status === 200) {
+    try {
+      const copy = res.clone();
+      copy.headers.set("Cache-Control", `public, max-age=${EDGE_TTL}`);
+      copy.headers.delete("Set-Cookie");
+      await cache.put(key, copy);
+    } catch { }
+  }
+  return res;
+}
+async function purgeEdgeCache(request, paths) {
+  try {
+    const cache = caches.default;
+    for (const p of paths) await cache.delete(cacheRequest(request, p));
+  } catch { }
+}
 const isPremium = u => !!(u && u.plan === "premium" && Number(u.premium_expires || 0) > Date.now());
+let lastExpirySweep = 0;
+const EXPIRY_SWEEP_MS = 5 * 60e3;
 async function expirePremium(db) {
-  // Lazy expiry on every API request: expired plans immediately lose all premium rules.
-  await db.prepare("UPDATE users SET plan='free',premium_expires=NULL WHERE plan='premium' AND (premium_expires IS NULL OR premium_expires<=?)").bind(Date.now()).run();
+  // Expiry is decided by isPremium() on every read, so this sweep is only cosmetic
+  // cleanup (plan column). It used to run on EVERY request, which turned every page
+  // load into a D1 write; now it runs at most once per 5 minutes per isolate and can
+  // never fail a request.
+  const now = Date.now();
+  if (now - lastExpirySweep < EXPIRY_SWEEP_MS) return;
+  lastExpirySweep = now;
+  try {
+    await db.prepare("UPDATE users SET plan='free',premium_expires=NULL WHERE plan='premium' AND (premium_expires IS NULL OR premium_expires<=?)").bind(now).run();
+  } catch (e) { console.warn("premium sweep skipped:", e.message); }
+}
+// Housekeeping keeps the hot tables small so queries stay fast for years: expired view
+// tickets and captcha tokens, stale throttle rows and very old per-day counters.
+let lastTidy = 0;
+const TIDY_MS = 60 * 60e3;
+async function tidyUp(db) {
+  const now = Date.now();
+  if (now - lastTidy < TIDY_MS) return;
+  lastTidy = now;
+  const old = new Date(now - 400 * 864e5).toISOString().slice(0, 10);
+  try {
+    await db.batch([
+      db.prepare("DELETE FROM view_tickets WHERE expires < ?").bind(now - 864e5),
+      db.prepare("DELETE FROM captcha_used WHERE exp < ?").bind(now - 864e5),
+      db.prepare("DELETE FROM login_fails WHERE ts < ?").bind(now - 7 * 864e5),
+      db.prepare("DELETE FROM reset_fails WHERE ts < ?").bind(now - 7 * 864e5),
+      db.prepare("DELETE FROM daily_views WHERE day < ?").bind(old),
+      db.prepare("DELETE FROM premium_views WHERE day < ?").bind(old)
+    ]);
+  } catch (e) { console.warn("housekeeping skipped:", e.message); }
 }
 async function newUniqueId(db) {
   for (let i = 0; i < 50; i++) {
@@ -74,9 +155,21 @@ const markContentManaged = db => db.prepare("INSERT OR REPLACE INTO site_setting
 // has the tables the app needs, so visitor stats (views/cash/reward) are always stored
 // and never silently reset because of missing tables. Runs at most once per cold start.
 let schemaReady = null;
+// Bump this whenever the bootstrap below changes so deployed databases re-run it once.
+const SCHEMA_VERSION = "2027-01-02";
+// The heavy bootstrap (tables, ALTERs, index rebuilds, unique-id repair) used to run on
+// every Worker cold start, i.e. again and again under load, fighting user writes for the
+// single D1 writer. A version flag in site_settings makes it run ONCE per database.
+async function schemaUpToDate(db) {
+  try {
+    const row = await db.prepare("SELECT value FROM site_settings WHERE key='schema_version'").first();
+    return !!row && row.value === SCHEMA_VERSION;
+  } catch { return false; }
+}
 async function ensureSchema(db) {
   if (schemaReady) return schemaReady;
   schemaReady = (async () => {
+    if (await schemaUpToDate(db)) return;
     const stmts = [
       `CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, unique_id TEXT, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT, mobile TEXT, gender TEXT, birthday TEXT, age INTEGER, bkash TEXT DEFAULT '', balance INTEGER DEFAULT 0, total_earned INTEGER DEFAULT 0, total_views INTEGER DEFAULT 0, unclaimed_views INTEGER DEFAULT 0, banned INTEGER DEFAULT 0, avatar TEXT DEFAULT '', sec_question TEXT DEFAULT '', sec_answer TEXT DEFAULT '', plan TEXT DEFAULT 'free', premium_expires INTEGER, created_at TEXT DEFAULT (datetime('now')))`,
       `CREATE TABLE IF NOT EXISTS posts (id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, image TEXT DEFAULT '', content TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))`,
@@ -86,6 +179,8 @@ async function ensureSchema(db) {
       `CREATE TABLE IF NOT EXISTS hero_banners (id TEXT PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT DEFAULT '', image TEXT DEFAULT '', mobile_image TEXT DEFAULT '', cta_label TEXT DEFAULT '', cta_target TEXT DEFAULT '', active INTEGER DEFAULT 1, ord INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))`,
       `CREATE TABLE IF NOT EXISTS withdrawals (id TEXT PRIMARY KEY, uid TEXT, email TEXT, amount INTEGER, bkash TEXT, status TEXT DEFAULT 'Pending', created_at TEXT DEFAULT (datetime('now')))`,
       `CREATE INDEX IF NOT EXISTS idx_wd_uid ON withdrawals(uid)`,
+      `CREATE INDEX IF NOT EXISTS idx_users_plan ON users(plan)`,
+      `CREATE INDEX IF NOT EXISTS idx_daily_views_day ON daily_views(day)`,
       `CREATE TABLE IF NOT EXISTS captcha_used (id TEXT PRIMARY KEY, exp INTEGER)`,
       `CREATE TABLE IF NOT EXISTS login_fails (email TEXT PRIMARY KEY, n INTEGER, ts INTEGER)`,
       // throttles wrong security-question answers (forgot password)
@@ -140,6 +235,8 @@ async function ensureSchema(db) {
       } else seenIds.add(row.unique_id);
     }
     await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_unique_id ON users(unique_id)").run();
+    // Mark this database as fully migrated so later cold starts skip all of the above.
+    await db.prepare("INSERT OR REPLACE INTO site_settings(key,value) VALUES('schema_version',?)").bind(SCHEMA_VERSION).run();
   })();
   try { await schemaReady; } catch (e) { schemaReady = null; throw e; }
   return schemaReady;
@@ -187,7 +284,7 @@ const startSession = async (env, u) => setCookie("sid", await makeTok(env, { u: 
 async function sessUser(req, env) {
   const ck = (req.headers.get("Cookie") || "").match(/(?:^|; )sid=([^;]+)/), s = await readTok(env, ck && ck[1]);
   if (!s || s.e < Date.now()) return null;
-  const u = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(s.u).first();
+  const u = await withRetry(() => env.DB.prepare("SELECT * FROM users WHERE id=?").bind(s.u).first(), 3, 40);
   const tail = hashTail(u);
   return u && tail && tail === s.p ? u : null; // changing the password logs out old sessions
 }
@@ -223,6 +320,7 @@ async function authApi(req, env, path, m, body) {
       await new Promise(r => setTimeout(r, 500)); fail(401, "bad_credentials");
     }
     await db.prepare("DELETE FROM login_fails WHERE email=?").bind(email).run();
+    await tidyUp(db);
     return json({ me: pub(u) }, 200, { "Set-Cookie": await startSession(env, u) });
   }
   if (path === "/register" && m === "POST") {
@@ -306,32 +404,46 @@ async function handle(request, env, path) {
     // diagnostics: tells you exactly which binding/secret is missing (no values leaked)
     if (path === "/ping" && m === "GET") return json({ ok: true, db: !!env.DB, assets: !!env.ASSETS, session: !!env.SESSION_SECRET, adminUser: !!env.ADMIN_USER, adminPass: !!env.ADMIN_PASS });
     if (!env.DB) fail(500, "no_db");
-    await ensureSchema(env.DB);
-    await expirePremium(env.DB);
-    if (!env.SESSION_SECRET) fail(500, "no_secret");
-    // uploaded images: public, immutable, cached forever (ids are random UUIDs)
+    // uploaded images: public, immutable, cached forever (ids are random UUIDs).
+    // Served before the schema bootstrap: images are the heaviest traffic and never
+    // need a migration or a write.
     if (path.startsWith("/asset/") && m === "GET") {
       const id = path.slice(7);
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) fail(404, "not_found");
-      const row = await env.DB.prepare("SELECT mime,data FROM uploads WHERE id=?").bind(id).first();
+      const row = await withRetry(() => env.DB.prepare("SELECT mime,data FROM uploads WHERE id=?").bind(id).first()).catch(() => null);
       if (!row || typeof row.data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(row.data)) fail(404, "not_found");
       let bytes;
       try { bytes = ub64(row.data); } catch { fail(404, "not_found"); }
       const mime = /^image\/(png|jpeg|jpg|webp|gif)$/.test(row.mime || "") ? row.mime : "image/jpeg";
       return new Response(bytes, { headers: { "Content-Type": mime, "Cache-Control": "public, max-age=31536000, immutable" } });
     }
+    await ensureSchema(env.DB);
+    if (!env.SESSION_SECRET) fail(500, "no_secret");
     const body = m === "GET" || m === "DELETE" ? {} : await request.json().catch(() => ({}));
     if (path === "/posts" && m === "GET") {
-      const p = await env.DB.prepare("SELECT id,title,category,image,content,created_at FROM posts ORDER BY rowid DESC").all();
-      const v = await env.DB.prepare("SELECT post_id,views FROM post_views").all();
-      const pv = await env.DB.prepare("SELECT post_id,views AS pviews FROM page_views").all();
-      const managed = await env.DB.prepare("SELECT 1 FROM site_settings WHERE key='seeds_loaded'").first();
-      return json({ posts: p.results, views: Object.fromEntries(v.results.map(r => [r.post_id, r.views])), pageViews: Object.fromEntries(pv.results.map(r => [r.post_id, r.pviews])), hideSeed: !!managed });
+      // 4 reads in ONE round trip, served from the edge cache for 45s. Admin edits and
+      // resets purge the cache, so content never stays stale for long.
+      return edgeCached(request, "/api/posts", async () => {
+        const [p, v, pv, managed] = await dbBatch(env.DB, [
+          env.DB.prepare("SELECT id,title,category,image,content,created_at FROM posts ORDER BY rowid DESC"),
+          env.DB.prepare("SELECT post_id,views FROM post_views"),
+          env.DB.prepare("SELECT post_id,views AS pviews FROM page_views"),
+          env.DB.prepare("SELECT 1 AS hit FROM site_settings WHERE key='seeds_loaded'")
+        ]);
+        return json({
+          posts: p.results,
+          views: Object.fromEntries(v.results.map(r => [r.post_id, r.views])),
+          pageViews: Object.fromEntries(pv.results.map(r => [r.post_id, r.pviews])),
+          hideSeed: !!(managed.results && managed.results.length)
+        });
+      });
     }
     // public hero banners (controlled from the admin panel)
     if (path === "/banners" && m === "GET") {
-      const b = (await env.DB.prepare("SELECT id,title,subtitle,image,mobile_image,cta_label,cta_target FROM hero_banners WHERE active=1 ORDER BY ord ASC, rowid DESC").all()).results;
-      return json({ banners: b });
+      return edgeCached(request, "/api/banners", async () => {
+        const b = (await withRetry(() => env.DB.prepare("SELECT id,title,subtitle,image,mobile_image,cta_label,cta_target FROM hero_banners WHERE active=1 ORDER BY ord ASC, rowid DESC").all())).results;
+        return json({ banners: b });
+      });
     }
     // raw page-view counter: counts EVERY open of a content page, no daily limit (separate from earnings)
     if (path === "/view/page" && m === "POST") {
@@ -352,6 +464,7 @@ async function handle(request, env, path) {
 
 async function userApi(req, env, path, m, body) {
   const db = env.DB, me = await sessUser(req, env);
+  if (me) await expirePremium(db); // throttled sweep (cosmetic only — isPremium() is authoritative)
   if (path === "/me") return json({ me: me ? pub(me) : null });
   if (!me) fail(401, "login_required");
   const f = { uid: me.id, email: me.email }, getMe = async () => { await expirePremium(db); return db.prepare("SELECT * FROM users WHERE id=?").bind(me.id).first(); };
@@ -412,6 +525,7 @@ async function userApi(req, env, path, m, body) {
     const postId = String(body.postId || "");
     if (!/^seed-([1-9]|10)$/.test(postId) && !(await db.prepare("SELECT 1 FROM posts WHERE id=?").bind(postId).first())) fail(404, "no_post");
     const id = crypto.randomUUID(), started = Date.now(), expires = started + 36e5;
+    await tidyUp(db);
     await db.prepare("INSERT INTO view_tickets(id,uid,post_id,expires) VALUES(?,?,?,?)").bind(id, f.uid, postId, expires).run();
     return json({ ticket: await makeTok(env, { u: f.uid, p: postId, t: started, i: id, e: expires }), seconds: READ_MS / 1000 });
   }
@@ -513,7 +627,11 @@ async function adminApi(req, env, path, m, body, url) {
     // and settings. Clearing site_settings also clears the seeds_loaded flag,
     // so the built-in sample posts show again exactly like a brand-new site.
     await wipe(["users", "daily_views", "premium_views", "view_tickets", "withdrawals", "subscriptions", "login_fails", "reset_fails",
-      "posts", "post_views", "page_views", "hero_banners", "uploads", "captcha_used", "site_settings"]);
+      "posts", "post_views", "page_views", "hero_banners", "uploads", "captcha_used"]);
+    // NOTE: site_settings is kept so the schema_version flag survives a factory reset
+    // (wipe the flag and every cold start would re-run the whole migration again).
+    await db.prepare("DELETE FROM site_settings WHERE key='seeds_loaded'").run();
+    await purgeEdgeCache(req, ["/api/posts", "/api/banners"]);
     return json({ ok: true });
   }
   // store an uploaded image in D1, return its serving URL (used by the admin upload buttons)
@@ -531,11 +649,13 @@ async function adminApi(req, env, path, m, body, url) {
     if (body.id) await db.prepare("UPDATE posts SET title=?,category=?,image=?,content=? WHERE id=?").bind(t, c, im, ct, String(body.id)).run();
     else await db.prepare("INSERT INTO posts(id,title,category,image,content) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(), t, c, im, ct).run();
     await markContentManaged(db);
+    await purgeEdgeCache(req, ["/api/posts"]);
     return json({ ok: true });
   }
   if (path === "/admin/post" && m === "DELETE") {
     await db.prepare("DELETE FROM posts WHERE id=?").bind(url.searchParams.get("id") || "").run();
     await markContentManaged(db);
+    await purgeEdgeCache(req, ["/api/posts"]);
     return json({ ok: true });
   }
   if (path === "/admin/banner" && m === "POST") {
@@ -548,9 +668,10 @@ async function adminApi(req, env, path, m, body, url) {
     const ord = parseInt(body.ord, 10) || 0, active = body.active === undefined || body.active === null ? 1 : (body.active ? 1 : 0);
     if (body.id) await db.prepare("UPDATE hero_banners SET title=?,subtitle=?,image=?,mobile_image=?,cta_label=?,cta_target=?,active=?,ord=? WHERE id=?").bind(t, sub, im, mim, cta, tgt, active, ord, String(body.id)).run();
     else await db.prepare("INSERT INTO hero_banners(id,title,subtitle,image,mobile_image,cta_label,cta_target,active,ord) VALUES(?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), t, sub, im, mim, cta, tgt, active, ord).run();
+    await purgeEdgeCache(req, ["/api/banners"]);
     return json({ ok: true });
   }
-  if (path === "/admin/banner" && m === "DELETE") { await db.prepare("DELETE FROM hero_banners WHERE id=?").bind(url.searchParams.get("id") || "").run(); return json({ ok: true }); }
+  if (path === "/admin/banner" && m === "DELETE") { await db.prepare("DELETE FROM hero_banners WHERE id=?").bind(url.searchParams.get("id") || "").run(); await purgeEdgeCache(req, ["/api/banners"]); return json({ ok: true }); }
   if (path === "/admin/seed" && m === "POST") {
     let n = 0;
     for (const p of (Array.isArray(body.posts) ? body.posts : []).slice(0, 20)) {
@@ -558,6 +679,7 @@ async function adminApi(req, env, path, m, body, url) {
       await db.prepare("INSERT INTO posts(id,title,category,image,content) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(), String(p.title), String(p.category), "", String(p.content)).run(); n++;
     }
     await markContentManaged(db);
+    await purgeEdgeCache(req, ["/api/posts"]);
     return json({ added: n });
   }
   if (path === "/admin/subscription" && m === "POST") {
