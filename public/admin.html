@@ -13,7 +13,18 @@
 </section>
 <section id="panel" class="hide">
   <div class="tabs"><button class="btn" data-t="t1">ওভারভিউ</button><button class="btn ghost" data-t="t2">কনটেন্ট</button><button class="btn ghost" data-t="t3">উইথড্র</button><button class="btn ghost" data-t="t4">ইউজার</button><button class="btn ghost" data-t="t5">হিরো ব্যানার</button><button class="btn ghost" data-t="t6">প্রিমিয়াম</button></div>
-  <div id="t1" class="tab"><div class="stats" id="ov"></div></div>
+  <div id="t1" class="tab"><div class="stats" id="ov"></div>
+    <div class="card pad" style="margin-top:16px;border:1px solid #e5b4b4">
+      <b style="color:#b3261e">⚠️ সাইট রিসেট — সব ডাটা মুছে ফেলা</b>
+      <p class="hint" style="margin:8px 0 12px">সাবধান: মুছে ফেলা ডাটা আর ফিরে আসবে না (undo নেই)। অ্যাডমিন লগইন সবসময় ঠিক থাকবে — অ্যাডমিন আইডি/পাসওয়ার্ড ডাটাবেসে থাকে না, তাই রিসেটের পরেও একই আইডি/পাসওয়ার্ড দিয়ে লগইন করা যাবে।</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn red" id="resetUsers">সব ইউজার অ্যাকাউন্ট মুছে ফেলুন</button>
+        <button class="btn red" id="resetAll">পুরো সাইট ফ্রেশ রিসেট (কনটেন্টসহ সব)</button>
+      </div>
+      <div class="hint" style="margin-top:10px">“সব ইউজার অ্যাকাউন্ট” — শুধু প্রোফাইল/ব্যালেন্স/ভিউ/উইথড্র/প্রিমিয়াম আবেদন মুছবে; কনটেন্ট ও ব্যানার থাকবে। “পুরো সাইট ফ্রেশ রিসেট” — কনটেন্ট, ব্যানার ও আপলোড করা ছবিও মুছবে; সাইট একদম নতুনের মতো হবে (built-in নমুনা কনটেন্ট দেখাবে, নিজের কনটেন্ট যোগ করলেই সেগুলো দেখাবে)।</div>
+      <div class="msg" id="resetMsg"></div>
+    </div>
+  </div>
   <div id="t2" class="tab hide">
     <div class="card pad"><b id="fTitle">নতুন কনটেন্ট</b>
       <label for="cT">শিরোনাম</label><input id="cT"><label for="cC">ক্যাটেগরি</label>

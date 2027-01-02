@@ -161,4 +161,17 @@ $("seedBtn").onclick = async () => {
   try { const r = await api("/admin/seed", { method: "POST", body: { posts: SEED.map(({ title, category, content }) => ({ title, category, content })) } }); m.className = "msg ok"; m.textContent = r.added ? `${r.added}টি নমুনা কনটেন্ট লোড হয়েছে। এখন এডিট বা ডিলিট করতে পারবেন।` : "সব নমুনা কনটেন্ট আগেই লোড করা আছে।"; await loadAll(); }
   catch (e) { m.className = "msg err"; m.textContent = "লোড করা যায়নি।"; }
 };
+/* ----- factory reset (Overview tab): wipe accounts, or wipe absolutely everything ----- */
+const resetMsg = (ok, tx) => { const m = $("resetMsg"); if (m) { m.className = "msg " + (ok ? "ok" : "err"); m.textContent = tx; } };
+$("resetUsers").onclick = async () => {
+  if (!confirm("সত্যিই সব ইউজার অ্যাকাউন্ট মুছে ফেলবেন?\n\nসব প্রোফাইল, ব্যালেন্স, ভিউ, উইথড্র ও প্রিমিয়াম আবেদন চিরতরে মুছে যাবে। কনটেন্ট ও ব্যানার থাকবে। এই কাজ undo করা যাবে না।")) return;
+  try { await api("/admin/reset-users", { method: "POST" }); resetMsg(true, "হয়ে গেছে — সব ইউজার অ্যাকাউন্ট মুছে ফেলা হয়েছে।"); await loadAll(); }
+  catch (e) { resetMsg(false, "মুছে ফেলা যায়নি: " + (e.code || e.message)); }
+};
+$("resetAll").onclick = async () => {
+  if (!confirm("পুরো সাইট ফ্রেশ রিসেট করবেন?\n\nসব ইউজার অ্যাকাউন্ট, কনটেন্ট, ব্যানার ও আপলোড করা ছবি মুছে যাবে। সাইটটি একদম নতুনের মতো হয়ে যাবে (নমুনা কনটেন্ট দেখাবে)। এই কাজ undo করা যাবে না।")) return;
+  if (!confirm("শেষবার নিশ্চিত করুন: সত্যিই সব ডাটা মুছে ফেলবেন?")) return;
+  try { await api("/admin/reset-all", { method: "POST" }); resetMsg(true, "হয়ে গেছে — পুরো সাইট ফ্রেশ রিসেট করা হয়েছে।"); await loadAll(); }
+  catch (e) { resetMsg(false, "রিসেট করা যায়নি: " + (e.code || e.message)); }
+};
 init();
