@@ -19,3 +19,4 @@ CREATE TABLE IF NOT EXISTS view_tickets (id TEXT PRIMARY KEY, uid TEXT NOT NULL,
 CREATE INDEX IF NOT EXISTS idx_view_tickets_uid ON view_tickets(uid);
 CREATE TABLE IF NOT EXISTS premium_views (id TEXT PRIMARY KEY, uid TEXT NOT NULL, day TEXT NOT NULL, post_id TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));
 CREATE INDEX IF NOT EXISTS idx_premium_views_uid_day ON premium_views(uid, day);
+CREATE TABLE IF NOT EXISTS site_settings (key TEXT PRIMARY KEY, value TEXT DEFAULT '');

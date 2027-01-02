@@ -493,6 +493,29 @@ async function adminApi(req, env, path, m, body, url) {
       totalViews: (await db.prepare("SELECT COALESCE(SUM(views),0) AS t FROM post_views").first()).t
     });
   }
+  // Factory-reset tools (admin only — the `adm` guard above has already passed).
+  // Admin login itself is env-based (ADMIN_USER/ADMIN_PASS) and never stored in D1,
+  // so wiping every table here can never lock the admin out.
+  const wipe = async tables => {
+    let removed = 0;
+    for (const t of tables) { const r = await db.prepare(`DELETE FROM ${t}`).run(); removed += (r.meta && r.meta.changes) || 0; }
+    return removed;
+  };
+  if (path === "/admin/reset-users" && m === "POST") {
+    // Every profile/account plus the data tied to users. Content, banners and
+    // uploaded images stay. Existing session cookies stop working immediately
+    // because sessUser() can no longer find the deleted user row.
+    const removed = await wipe(["users", "daily_views", "premium_views", "view_tickets", "withdrawals", "subscriptions", "login_fails", "reset_fails"]);
+    return json({ ok: true, removed });
+  }
+  if (path === "/admin/reset-all" && m === "POST") {
+    // Complete fresh start: accounts, content, banners, uploads, view counters
+    // and settings. Clearing site_settings also clears the seeds_loaded flag,
+    // so the built-in sample posts show again exactly like a brand-new site.
+    await wipe(["users", "daily_views", "premium_views", "view_tickets", "withdrawals", "subscriptions", "login_fails", "reset_fails",
+      "posts", "post_views", "page_views", "hero_banners", "uploads", "captcha_used", "site_settings"]);
+    return json({ ok: true });
+  }
   // store an uploaded image in D1, return its serving URL (used by the admin upload buttons)
   if (path === "/admin/upload" && m === "POST") {
     const d = String(body.data || ""), mt = d.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/);
