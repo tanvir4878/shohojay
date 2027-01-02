@@ -47,8 +47,28 @@ const columnMigrations = {
   posts: {
     title: "TEXT DEFAULT ''", category: "TEXT DEFAULT ''", image: "TEXT DEFAULT ''", content: "TEXT DEFAULT ''", created_at: "TEXT"
   },
-  uploads: { created_at: "TEXT" }
+  // Every column read by the APIs is declared here so an older D1 table can never
+  // turn /api/posts, /api/asset/<id>, /api/withdrawals or /api/me into a 500.
+  post_views: { views: "INTEGER DEFAULT 0" },
+  page_views: { views: "INTEGER DEFAULT 0" },
+  daily_views: { uid: "TEXT DEFAULT ''", day: "TEXT DEFAULT ''", post_id: "TEXT DEFAULT ''" },
+  withdrawals: { uid: "TEXT DEFAULT ''", email: "TEXT DEFAULT ''", amount: "INTEGER DEFAULT 0", bkash: "TEXT DEFAULT ''", status: "TEXT DEFAULT 'Pending'", created_at: "TEXT" },
+  uploads: { mime: "TEXT DEFAULT ''", data: "TEXT DEFAULT ''", created_at: "TEXT" },
+  subscriptions: {
+    uid: "TEXT DEFAULT ''", email: "TEXT DEFAULT ''", unique_id: "TEXT DEFAULT ''", amount: "INTEGER DEFAULT 0",
+    duration_days: "INTEGER DEFAULT 365", bkash_number: "TEXT DEFAULT ''", transaction_id: "TEXT DEFAULT ''",
+    status: "TEXT DEFAULT 'Pending'", created_at: "TEXT", reviewed_at: "TEXT"
+  },
+  view_tickets: { uid: "TEXT DEFAULT ''", post_id: "TEXT DEFAULT ''", expires: "INTEGER DEFAULT 0", used: "INTEGER DEFAULT 0", created_at: "TEXT" },
+  premium_views: { uid: "TEXT DEFAULT ''", day: "TEXT DEFAULT ''", post_id: "TEXT DEFAULT ''", created_at: "TEXT" },
+  captcha_used: { exp: "INTEGER DEFAULT 0" },
+  login_fails: { n: "INTEGER DEFAULT 0", ts: "INTEGER DEFAULT 0" },
+  reset_fails: { n: "INTEGER DEFAULT 0", ts: "INTEGER DEFAULT 0" },
+  site_settings: { value: "TEXT DEFAULT ''" }
 };
+// Once an admin adds, edits, deletes or loads content, built-in sample posts must not
+// reappear as undeletable ghosts (especially when an admin deletes a sample post).
+const markContentManaged = db => db.prepare("INSERT OR REPLACE INTO site_settings(key,value) VALUES('seeds_loaded','1')").run();
 
 // Idempotent schema bootstrap: guarantees every D1 instance (fresh, restored or local)
 // has the tables the app needs, so visitor stats (views/cash/reward) are always stored
@@ -78,14 +98,15 @@ async function ensureSchema(db) {
       `CREATE TABLE IF NOT EXISTS view_tickets (id TEXT PRIMARY KEY, uid TEXT NOT NULL, post_id TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))`,
       `CREATE INDEX IF NOT EXISTS idx_view_tickets_uid ON view_tickets(uid)`,
       `CREATE TABLE IF NOT EXISTS premium_views (id TEXT PRIMARY KEY, uid TEXT NOT NULL, day TEXT NOT NULL, post_id TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))`,
-      `CREATE INDEX IF NOT EXISTS idx_premium_views_uid_day ON premium_views(uid, day)`
+      `CREATE INDEX IF NOT EXISTS idx_premium_views_uid_day ON premium_views(uid, day)`,
+      `CREATE TABLE IF NOT EXISTS site_settings (key TEXT PRIMARY KEY, value TEXT DEFAULT '')`
     ];
     for (const s of stmts) await db.prepare(s).run();
     // Add every column used by the current APIs before running queries that
     // depend on it. This covers old users/banner/post tables as well as newly
     // created ones, without changing existing values.
     for (const [table, columns] of Object.entries(columnMigrations)) await ensureColumns(db, table, columns);
-    for (const table of ["users", "hero_banners", "posts", "uploads"]) {
+    for (const table of ["users", "hero_banners", "posts", "uploads", "withdrawals", "subscriptions"]) {
       await db.prepare(`UPDATE ${table} SET created_at=datetime('now') WHERE created_at IS NULL OR created_at=''`).run();
     }
     // Legacy banner rows predate the active/ord columns; their natural default
@@ -141,7 +162,12 @@ async function hashPw(pw, saltB64) {
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PBK_ITER }, key, 256);
   return b64u(salt) + "." + b64u(bits);
 }
-const checkPw = async (pw, stored) => same(await hashPw(pw, stored.split(".")[0]), stored);
+// A legacy/imported row may carry a NULL or non-PBKDF2 hash. Treat it as an
+// invalid password instead of crashing login with a 500 server_error.
+const checkPw = async (pw, stored) => {
+  if (typeof stored !== "string" || !stored.includes(".")) return false;
+  try { return await same(await hashPw(pw, stored.split(".")[0]), stored); } catch { return false; }
+};
 const pwOk = p => p.length >= 8 && p.length <= 72 && /[A-Za-z]/.test(p) && /\d/.test(p);
 // security answers are normalised (trim, collapse spaces, lowercase) so a small typo in
 // spacing/case does not lock the owner out, then hashed with the same PBKDF2 as passwords
@@ -153,13 +179,17 @@ const secOk = (q, a) => {
   return { Q, A };
 };
 const mac = async (env, d) => b64u(await crypto.subtle.sign("HMAC", await hkey(env, ["sign"]), te.encode(d)));
-const setCookie = (n, v, age) => `${n}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
-const startSession = async (env, u) => setCookie("sid", await makeTok(env, { u: u.id, p: u.password_hash.slice(-10), e: Date.now() + 2592e6 }), 2592000);
+// Lax (not Strict) keeps the login cookie when a visitor arrives from an external
+// link (Facebook, Google, email) while still protecting state-changing requests.
+const setCookie = (n, v, age) => `${n}=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
+const hashTail = u => (typeof u?.password_hash === "string" ? u.password_hash.slice(-10) : "");
+const startSession = async (env, u) => setCookie("sid", await makeTok(env, { u: u.id, p: hashTail(u), e: Date.now() + 2592e6 }), 2592000);
 async function sessUser(req, env) {
   const ck = (req.headers.get("Cookie") || "").match(/(?:^|; )sid=([^;]+)/), s = await readTok(env, ck && ck[1]);
   if (!s || s.e < Date.now()) return null;
   const u = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(s.u).first();
-  return u && u.password_hash.slice(-10) === s.p ? u : null; // changing the password logs out old sessions
+  const tail = hashTail(u);
+  return u && tail && tail === s.p ? u : null; // changing the password logs out old sessions
 }
 async function newCaptcha(env) {
   const ch = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", rb = n => crypto.getRandomValues(new Uint8Array(n)), rnd = () => rb(1)[0] / 255;
@@ -284,15 +314,19 @@ async function handle(request, env, path) {
       const id = path.slice(7);
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) fail(404, "not_found");
       const row = await env.DB.prepare("SELECT mime,data FROM uploads WHERE id=?").bind(id).first();
-      if (!row) fail(404, "not_found");
-      return new Response(ub64(row.data), { headers: { "Content-Type": row.mime, "Cache-Control": "public, max-age=31536000, immutable" } });
+      if (!row || typeof row.data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(row.data)) fail(404, "not_found");
+      let bytes;
+      try { bytes = ub64(row.data); } catch { fail(404, "not_found"); }
+      const mime = /^image\/(png|jpeg|jpg|webp|gif)$/.test(row.mime || "") ? row.mime : "image/jpeg";
+      return new Response(bytes, { headers: { "Content-Type": mime, "Cache-Control": "public, max-age=31536000, immutable" } });
     }
     const body = m === "GET" || m === "DELETE" ? {} : await request.json().catch(() => ({}));
     if (path === "/posts" && m === "GET") {
       const p = await env.DB.prepare("SELECT id,title,category,image,content,created_at FROM posts ORDER BY rowid DESC").all();
       const v = await env.DB.prepare("SELECT post_id,views FROM post_views").all();
       const pv = await env.DB.prepare("SELECT post_id,views AS pviews FROM page_views").all();
-      return json({ posts: p.results, views: Object.fromEntries(v.results.map(r => [r.post_id, r.views])), pageViews: Object.fromEntries(pv.results.map(r => [r.post_id, r.pviews])) });
+      const managed = await env.DB.prepare("SELECT 1 FROM site_settings WHERE key='seeds_loaded'").first();
+      return json({ posts: p.results, views: Object.fromEntries(v.results.map(r => [r.post_id, r.views])), pageViews: Object.fromEntries(pv.results.map(r => [r.post_id, r.pviews])), hideSeed: !!managed });
     }
     // public hero banners (controlled from the admin panel)
     if (path === "/banners" && m === "GET") {
@@ -436,7 +470,7 @@ async function userApi(req, env, path, m, body) {
 }
 
 async function adminApi(req, env, path, m, body, url) {
-  const db = env.DB, cookie = (n, v, age) => `${n}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
+  const db = env.DB, cookie = (n, v, age) => `${n}=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
   if (path === "/admin/login" && m === "POST") {
     if (!env.ADMIN_USER || !env.ADMIN_PASS) fail(500, "no_admin");
     const u = await same(String(body.username || "").trim(), String(env.ADMIN_USER || "").trim()), p = await same(String(body.password || "").trim(), String(env.ADMIN_PASS || "").trim());
@@ -473,15 +507,22 @@ async function adminApi(req, env, path, m, body, url) {
     if (!t || !c || !ct) fail(400, "missing"); if (im && !/^(https?:\/\/|\/api\/asset\/|data:image\/)/.test(im)) fail(400, "bad_image");
     if (body.id) await db.prepare("UPDATE posts SET title=?,category=?,image=?,content=? WHERE id=?").bind(t, c, im, ct, String(body.id)).run();
     else await db.prepare("INSERT INTO posts(id,title,category,image,content) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(), t, c, im, ct).run();
+    await markContentManaged(db);
     return json({ ok: true });
   }
-  if (path === "/admin/post" && m === "DELETE") { await db.prepare("DELETE FROM posts WHERE id=?").bind(url.searchParams.get("id") || "").run(); return json({ ok: true }); }
+  if (path === "/admin/post" && m === "DELETE") {
+    await db.prepare("DELETE FROM posts WHERE id=?").bind(url.searchParams.get("id") || "").run();
+    await markContentManaged(db);
+    return json({ ok: true });
+  }
   if (path === "/admin/banner" && m === "POST") {
     // banners are image-only now (no headline), so the title column is left empty
     const t = String(body.title || "").trim(), sub = String(body.subtitle || "").trim(), im = String(body.image || "").trim(), mim = String(body.mobile_image || "").trim(), cta = String(body.cta_label || "").trim(), tgt = String(body.cta_target || "").trim();
     const okImg = u => !u || /^(https?:\/\/|\/api\/asset\/|data:image\/)/.test(u);
     if (!okImg(im) || !okImg(mim)) fail(400, "bad_image");
-    const ord = parseInt(body.ord, 10) || 0, active = body.active ? 1 : 0;
+    // Default to visible (like the schema and the admin checkbox): omitting `active`
+    // must never silently create a banner that /api/banners then filters out.
+    const ord = parseInt(body.ord, 10) || 0, active = body.active === undefined || body.active === null ? 1 : (body.active ? 1 : 0);
     if (body.id) await db.prepare("UPDATE hero_banners SET title=?,subtitle=?,image=?,mobile_image=?,cta_label=?,cta_target=?,active=?,ord=? WHERE id=?").bind(t, sub, im, mim, cta, tgt, active, ord, String(body.id)).run();
     else await db.prepare("INSERT INTO hero_banners(id,title,subtitle,image,mobile_image,cta_label,cta_target,active,ord) VALUES(?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), t, sub, im, mim, cta, tgt, active, ord).run();
     return json({ ok: true });
@@ -493,6 +534,7 @@ async function adminApi(req, env, path, m, body, url) {
       if (await db.prepare("SELECT 1 FROM posts WHERE title=?").bind(p.title).first()) continue;
       await db.prepare("INSERT INTO posts(id,title,category,image,content) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(), String(p.title), String(p.category), "", String(p.content)).run(); n++;
     }
+    await markContentManaged(db);
     return json({ added: n });
   }
   if (path === "/admin/subscription" && m === "POST") {

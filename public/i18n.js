@@ -84,7 +84,21 @@ const S = {
     err_bad_bkash: "১১ ডিজিটের সঠিক বিকাশ নম্বর দিন।",
     err_no_bkash: "আগে বিকাশ নম্বর সেভ করুন।",
     err_min_amount: `ন্যূনতম উইথড্র ${MIN_WITHDRAW} টাকা।`,
-    err_low_balance: "ব্যালেন্স যথেষ্ট নয়।"
+    err_low_balance: "ব্যালেন্স যথেষ্ট নয়।",
+    passLbl: "পাসওয়ার্ড", nameLbl: "পুরো নাম", mobileLbl: "মোবাইল নম্বর", genderLbl: "লিঙ্গ", genderPick: "বাছাই করুন",
+    dobLbl: "জন্ম তারিখ", birthdayLbl: "জন্ম তারিখ", ageLbl: "বয়স (স্বয়ংক্রিয়)",
+    passHint: "পাসওয়ার্ড (৮+ অক্ষর, অক্ষর ও সংখ্যা)", pass2Lbl: "পাসওয়ার্ড আবার দিন",
+    captchaLbl: "ক্যাপচা", captchaNew: "নতুন কোড", captchaPh: "কোডটি লিখুন", captchaImgAlt: "ক্যাপচা ছবি",
+    loginBtn: "লগইন করুন", createAccount: "অ্যাকাউন্ট খুলুন",
+    termsPre: "আমি", termsAnd: "ও", termsPost: "মেনে নিচ্ছি।",
+    nameRequired: "পুরো নাম লিখুন।", passMismatch: "পাসওয়ার্ড দুটি মেলেনি।",
+    captchaRequired: "ক্যাপচা কোড লিখুন।", termsRequired: "শর্তাবলিতে সম্মতি দিন।", capLoadErr: "ক্যাপচা লোড হয়নি, নতুন কোড চাপুন।",
+    readWait: "ভিউ গণনার জন্য আর {n} সেকেন্ড পড়ুন...", viewAdded: "ভিউ যোগ হয়েছে",
+    welcomeMsg: "স্বাগতম!", regDone: "অ্যাকাউন্ট তৈরি হয়েছে। স্বাগতম!", loggedOut: "লগআউট হয়েছে।",
+    bkHint: "১১ ডিজিটের পার্সোনাল নম্বর", bkSaved: "বিকাশ নম্বর সেভ হয়েছে।",
+    wdDone: "রিকোয়েস্ট জমা হয়েছে।", wdRequested: "উইথড্র রিকোয়েস্ট জমা হয়েছে", pwChanged: "পাসওয়ার্ড বদলানো হয়েছে।",
+    badImage: "এই ছবিটি ব্যবহার করা যাচ্ছে না।", heicErr: "HEIC ছবি ব্রাউজারে খোলে না — JPG বা PNG হিসেবে সেভ করে আবার চেষ্টা করুন।",
+    exampleLbl: "উদাহরণ", friend: "বন্ধু"
   },
   en: {
     menu: "Menu", openMenu: "Open menu", close: "Close", navLabel: "Navigation",
@@ -148,7 +162,21 @@ const S = {
     err_bad_bkash: "Enter a valid 11-digit bKash number.",
     err_no_bkash: "Save a bKash number first.",
     err_min_amount: `Minimum withdrawal is ${MIN_WITHDRAW} Tk.`,
-    err_low_balance: "Insufficient balance."
+    err_low_balance: "Insufficient balance.",
+    passLbl: "Password", nameLbl: "Full name", mobileLbl: "Mobile number", genderLbl: "Gender", genderPick: "Select",
+    dobLbl: "Date of birth", birthdayLbl: "Date of birth", ageLbl: "Age (auto)",
+    passHint: "Password (8+ chars, letters and numbers)", pass2Lbl: "Repeat password",
+    captchaLbl: "Captcha", captchaNew: "New code", captchaPh: "Type the code", captchaImgAlt: "Captcha image",
+    loginBtn: "Log in", createAccount: "Create account",
+    termsPre: "I accept the", termsAnd: "and", termsPost: ".",
+    nameRequired: "Enter your full name.", passMismatch: "The two passwords do not match.",
+    captchaRequired: "Enter the captcha code.", termsRequired: "Please accept the terms.", capLoadErr: "Captcha failed to load, tap New code.",
+    readWait: "Read for {n} more seconds to count a view...", viewAdded: "View counted",
+    welcomeMsg: "Welcome!", regDone: "Account created. Welcome!", loggedOut: "You have been logged out.",
+    bkHint: "11-digit personal number", bkSaved: "bKash number saved.",
+    wdDone: "Request submitted.", wdRequested: "Withdrawal request submitted", pwChanged: "Password changed.",
+    badImage: "That image cannot be used.", heicErr: "HEIC photos can't be opened in the browser — save it as JPG or PNG and try again.",
+    exampleLbl: "example", friend: "friend"
   }
 };
 export const STR = S;
