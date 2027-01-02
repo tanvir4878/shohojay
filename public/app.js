@@ -1,10 +1,17 @@
-import { MIN_AGE, RATE_PER_BATCH, BATCH_VIEWS, MIN_WITHDRAW, PREMIUM_PRICE, PREMIUM_DAYS, CONTACT_EMAIL, SOCIAL } from "./site-config.js";
+import { MIN_AGE, BATCH_VIEWS, MIN_WITHDRAW, PREMIUM_PRICE, PREMIUM_DAYS, CONTACT_EMAIL, SOCIAL, RATE_HINT_MIN, RATE_HINT_MAX } from "./site-config.js";
 import { SEED, art } from "./seed.js";
 import { CATS, catEn, catBn, SECQ, t } from "./i18n.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const PER_VIEW = RATE_PER_BATCH / BATCH_VIEWS;
+/* Earning wording: the site never states a fixed payout. A batch of BATCH_VIEWS valid
+   views is shown as an approximate range (RATE_HINT_MIN–RATE_HINT_MAX taka), so the real
+   rate stays private while readers still get a rough idea. All amounts below are display
+   only — the server alone decides what is credited. */
+const RATE_LO = Math.round(RATE_HINT_MIN * 100), RATE_HI = Math.round(RATE_HINT_MAX * 100); // paisa
+const rangeTk = (lo, hi) => "৳ " + num(money(lo)) + "–" + num(money(hi));
+const batchRange = () => rangeTk(RATE_LO, RATE_HI);
+const approxEarn = views => rangeTk(Math.round(views * RATE_LO / BATCH_VIEWS), Math.round(views * RATE_HI / BATCH_VIEWS));
 const bdDay = (d = new Date()) => new Date(d.getTime() + 6 * 36e5).toISOString().slice(0, 10);
 const money = p => ((p || 0) / 100).toFixed(2);
 // Bangla digits (০১২৩...) everywhere in Bangla mode, in the normal Bangla font — easy to read
@@ -487,7 +494,7 @@ function heroHTML() {
   if (!banners.length) {
     return `<div class="hero"><div><h1>${esc(T("slogan"))}</h1><p>${esc(T("sloganSub"))}</p>
       <div class="cta"><a class="btn or big" href="#/cat/all" data-link="content">${esc(T("start"))}</a><a class="btn ghost big" href="#/how" data-link="how">${esc(T("learn"))}</a></div></div>
-      <div class="glass"><small>${esc(T("per200"))}</small><b>${tk(15)}</b>${prog(70)}<small class="num">${num(140)} / ${num(200)} ${esc(T("views"))} (${esc(T("exampleLbl"))})</small></div></div>`;
+      <div class="glass"><small>${esc(T("per200"))}</small><b>${batchRange()}</b>${prog(70)}<small class="num">${num(140)} / ${num(200)} ${esc(T("views"))} (${esc(T("exampleLbl"))})</small></div></div>`;
   }
   // Use real <img> elements instead of CSS background-image:url('...'): image URLs
   // containing quotes or parentheses cannot break the CSS, and broken images can be
@@ -521,7 +528,7 @@ function renderHome() {
   const slice = random.slice(page * PER_HOME, page * PER_HOME + PER_HOME);
   $("view").innerHTML = `
     ${heroHTML()}
-    <div class="strip"><div><b>${tk(15)}</b><small>${esc(T("per200"))}</small></div><div><b>${tk(1000)}</b><small>${esc(T("minwd"))}</small></div><div><b>bKash</b><small>${esc(T("bkashPay"))}</small></div><div><b>${num(8)}s</b><small>${esc(T("read8"))}</small></div></div>
+    <div class="strip"><div><b>${batchRange()}</b><small>${esc(T("per200"))}</small></div><div><b>${tk(1000)}</b><small>${esc(T("minwd"))}</small></div><div><b>bKash</b><small>${esc(T("bkashPay"))}</small></div><div><b>${num(8)}s</b><small>${esc(T("read8"))}</small></div></div>
     <h2 class="sec" id="how">${esc(T("howTitle"))}</h2>
     ${stepsHTML()}
     <div class="secrow"><h2 class="sec">${esc(T("randomTitle"))}</h2><div class="tools"><input id="q" type="search" data-i18n-ph="searchPh" placeholder="${esc(T("searchPh"))}" aria-label="search"><div class="chips" id="chips">${chipsHTML("all")}</div></div></div>
@@ -623,24 +630,30 @@ function notFound() {
 }
 
 /* ---------------- how ---------------- */
+// INFO bodies may be functions, so amounts/digits are built on every render (and therefore
+// follow the language that is active right now) instead of being frozen at module load.
+const infoBody = i => {
+  const b = lang === "en" ? i.enBody : i.bnBody;
+  return (typeof b === "function" ? b() : b).replace(/\n/g, "<br>");
+};
 function renderHow() {
   $("view").innerHTML = `<div class="sechead"><a class="back" href="#/" data-link="home">‹ ${esc(T("backHome"))}</a><h1>${esc(T("howTitle"))}</h1></div>
     ${stepsHTML()}
-    <h2 class="sec">${esc(T("payment"))}</h2><div class="card pad info">${esc(lang === "en" ? INFO.payment.enBody : INFO.payment.bnBody).replace(/\n/g, "<br>")}</div>`;
+    <h2 class="sec">${esc(T("payment"))}</h2><div class="card pad info">${infoBody(INFO.payment)}</div>`;
 }
 
 /* ---------------- info pages ---------------- */
 const INFO = {
   about: { bn: "আমাদের সম্পর্কে", en: "About us", bnBody: "Shohojay একটি বাংলা কনটেন্ট প্ল্যাটফর্ম। এখানে প্রযুক্তি, স্বাস্থ্য, ইসলামিক শিক্ষা, সাধারণ জ্ঞান ও গল্প পড়ে আপনি ভিউ রিওয়ার্ড অর্জন করতে পারেন।\n\nআমাদের লক্ষ্য হলো ভালো বাংলা কনটেন্ট ছড়িয়ে দেওয়া এবং পাঠকদের ছোট আয়ের সুযোগ দেওয়া।", enBody: "Shohojay is a Bangla content platform. Read technology, health, Islamic learning, general knowledge and stories to earn view rewards.\n\nOur goal is to spread good Bangla content and give readers a small earning opportunity." },
   contact: { bn: "যোগাযোগ", en: "Contact", bnBody: `যেকোনো সমস্যা বা প্রশ্নে ইমেইল করুন:\n${CONTACT_EMAIL}\n\nউইথড্র সংক্রান্ত অভিযোগে আপনার ইমেইল ও বিকাশ নম্বর উল্লেখ করুন।`, enBody: `For any problem or question, email us:\n${CONTACT_EMAIL}\n\nFor withdrawal issues, mention your email and bKash number.` },
-  payment: { bn: "পেমেন্ট নীতি", en: "Payment policy", bnBody: `• প্রতি ${BATCH_VIEWS}টি বৈধ ভিউতে ৳${RATE_PER_BATCH} যোগ হয়।\n• ন্যূনতম উইথড্র ৳${MIN_WITHDRAW}।\n• পেমেন্ট বিকাশ পার্সোনাল নম্বরে পাঠানো হয়।\n• রিকোয়েস্ট যাচাইয়ের পর ম্যানুয়ালি পেমেন্ট করা হয়, তাই কিছু সময় লাগতে পারে।\n• রিজেক্ট হলে টাকা ওয়ালেটে ফেরত যায়।`, enBody: `• ৳${RATE_PER_BATCH} is added per ${BATCH_VIEWS} valid views.\n• Minimum withdrawal is ৳${MIN_WITHDRAW}.\n• Payment is sent to your bKash personal number.\n• Payment is made manually after verification, so it may take some time.\n• If rejected, the amount is refunded to your wallet.` },
+  payment: { bn: "পেমেন্ট নীতি", en: "Payment policy", bnBody: () => `• প্রতি ${BATCH_VIEWS}টি বৈধ ভিউতে আনুমানিক ${batchRange()} পর্যন্ত যোগ হয় — পরিমাণ নির্দিষ্ট নয়।\n• ন্যূনতম উইথড্র ৳${MIN_WITHDRAW}।\n• পেমেন্ট বিকাশ পার্সোনাল নম্বরে পাঠানো হয়।\n• রিকোয়েস্ট যাচাইয়ের পর ম্যানুয়ালি পেমেন্ট করা হয়, তাই কিছু সময় লাগতে পারে।\n• রিজেক্ট হলে টাকা ওয়ালেটে ফেরত যায়।`, enBody: () => `• An approximate ${batchRange()} may be added per ${BATCH_VIEWS} valid views — the amount is not fixed.\n• Minimum withdrawal is ৳${MIN_WITHDRAW}.\n• Payment is sent to your bKash personal number.\n• Payment is made manually after verification, so it may take some time.\n• If rejected, the amount is refunded to your wallet.` },
   terms: { bn: "শর্তাবলি", en: "Terms", bnBody: `• নিবন্ধনের জন্য বয়স কমপক্ষে ${MIN_AGE} বছর।\n• একজন ব্যক্তি একটির বেশি অ্যাকাউন্ট খুলতে পারবেন না।\n• বট, স্ক্রিপ্ট বা কৃত্রিম উপায়ে ভিউ বাড়ানো নিষিদ্ধ।\n• একই লেখা থেকে দিনে একটি ভিউই গণনা হয় (আয়ের জন্য)।\n• প্রয়োজনে নীতিমালা পরিবর্তনের অধিকার সাইট কর্তৃপক্ষের থাকবে।`, enBody: `• Minimum age for registration is ${MIN_AGE} years.\n• One person may not open more than one account.\n• Bots, scripts or artificial view inflation are forbidden.\n• Only one view per article per day counts (for earnings).\n• The site reserves the right to change these rules.` },
   privacy: { bn: "গোপনীয়তা নীতি", en: "Privacy policy", bnBody: "আমরা আপনার নাম, মোবাইল নম্বর, জন্ম তারিখ, ইমেইল ও বিকাশ নম্বর শুধু অ্যাকাউন্ট পরিচালনা ও পেমেন্টের জন্য ব্যবহার করি।\n\nআপনার তথ্য তৃতীয় পক্ষের কাছে বিক্রি করা হয় না। পাসওয়ার্ড হ্যাশ করা অবস্থায় সংরক্ষিত থাকে।", enBody: "We use your name, mobile number, birth date, email and bKash number only for account management and payments.\n\nYour data is never sold to third parties. Passwords are stored hashed." }
 };
 function renderInfo(key) {
   const i = INFO[key]; if (!i) { notFound(); return; }
   $("view").innerHTML = `<div class="sechead"><a class="back" href="#/" data-link="home">‹ ${esc(T("backHome"))}</a><h1>${esc(lang === "en" ? i.en : i.bn)}</h1></div>
-    <div class="card pad info">${esc(lang === "en" ? i.enBody : i.bnBody).replace(/\n/g, "<br>")}</div>`;
+    <div class="card pad info">${infoBody(i)}</div>`;
 }
 
 /* ---------------- profile (details + photo) ---------------- */
@@ -1053,7 +1066,7 @@ async function renderDash() {
   const map = {}; s.days.forEach(d => map[d.day] = d.v);
   const sum = n => { let tt = 0; for (let i = 0; i < n; i++) { const d = new Date(); d.setDate(d.getDate() - i); tt += map[bdDay(d)] || 0; } return tt; };
   const stIcon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.6"/></svg>';
-  $("stats").innerHTML = [[T("todayV"), sum(1)], [T("weekV"), sum(7)], [T("monthV"), sum(30)], [T("totalViews"), profile.totalViews || 0]].map(([l, v], i) => `<div class="card stat" style="--i:${i}"><span class="stic">${stIcon}</span><small>${l}</small><b class="num" data-count="${v}">${num(v)}</b><small>${esc(T("views"))} ${esc(T("approx"))} <span class="num">${tk(Math.round(v * PER_VIEW * 100))}</span></small></div>`).join("");
+  $("stats").innerHTML = [[T("todayV"), sum(1)], [T("weekV"), sum(7)], [T("monthV"), sum(30)], [T("totalViews"), profile.totalViews || 0]].map(([l, v], i) => `<div class="card stat" style="--i:${i}"><span class="stic">${stIcon}</span><small>${l}</small><b class="num" data-count="${v}">${num(v)}</b><small>${esc(T("views"))} ${esc(T("approx"))} <span class="num">${approxEarn(v)}</span></small></div>`).join("");
   $("stats").querySelectorAll("[data-count]").forEach((el, i) => countUp(el, Number(el.dataset.count) || 0, num, 700 + i * 110));
   const labels = [], data = [];
   for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); labels.push(bdDay(d).slice(5)); data.push(map[bdDay(d)] || 0); }
