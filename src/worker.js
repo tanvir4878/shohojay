@@ -197,7 +197,7 @@ async function newCaptcha(env) {
   let svg = '<svg xmlns="http://www.w3.org/2000/svg" width="150" height="46" viewBox="0 0 150 46"><rect width="150" height="46" fill="#f6f0f0"/>';
   for (let i = 0; i < 6; i++) svg += `<line x1="${rnd() * 150 | 0}" y1="${rnd() * 46 | 0}" x2="${rnd() * 150 | 0}" y2="${rnd() * 46 | 0}" stroke="hsl(${rnd() * 360 | 0},50%,60%)" stroke-width="1.5"/>`;
   [...code].forEach((c, i) => { const x = 18 + i * 26; svg += `<text x="${x}" y="31" font-size="26" font-weight="bold" font-family="Arial,sans-serif" fill="hsl(${rnd() * 360 | 0},60%,30%)" transform="rotate(${(rnd() - .5) * 34 | 0} ${x} 25)">${c}</text>`; });
-  return { svg: svg + "</svg>", token: await makeTok(env, { i: crypto.randomUUID(), h: await mac(env, "cap:" + code), e: Date.now() + 3e5 }) };
+  return { svg: svg + "</svg>", token: await makeTok(env, { i: crypto.randomUUID(), h: await mac(env, "cap:" + code), e: Date.now() + 6e5 }) }; // 10 minutes to fill the form
 }
 function checkProfile(body) {
   const name = String(body.name || "").trim().slice(0, 80), mobile = String(body.mobile || "").trim(), gender = String(body.gender || ""), bd = String(body.birthday || "");

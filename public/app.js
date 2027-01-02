@@ -247,10 +247,42 @@ function setTab(tab) {
   if (tab === "forgot") forgotStep(1);
 }
 document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => setTab(b.dataset.tab));
-async function newCaptcha() {
-  $("rCap").value = ""; try { const r = await api("/captcha"); capToken = r.token; $("capImg").src = "data:image/svg+xml;utf8," + encodeURIComponent(r.svg); } catch (e) { toast(T("capLoadErr"), "err"); }
+/* The captcha image must appear on every phone browser/WebView. Deliver the SVG
+   as a Blob URL (some mobile browsers silently leave the old
+   "data:image/svg+xml;utf8,..." form blank), fall back to a properly encoded
+   data URL when Blob URLs are unavailable, auto-retry a failed fetch once, and
+   refetch automatically if the image itself fails to render — instead of
+   leaving a permanently blank captcha the visitor has to notice and retry. */
+let capBlobUrl = "";
+function setCapImage(svg) {
+  const img = $("capImg"), old = capBlobUrl;
+  capBlobUrl = "";
+  if (window.URL && URL.createObjectURL) {
+    try { capBlobUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" })); img.src = capBlobUrl; }
+    catch { img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); }
+  } else img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  if (old) URL.revokeObjectURL(old);
 }
-$("capNew").onclick = newCaptcha;
+async function newCaptcha(manual = false) {
+  $("rCap").value = "";
+  if (manual) delete $("capImg").dataset.retry; // a fresh user action may auto-repair once again
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await api("/captcha");
+      if (!r || !r.svg || !r.token) throw new Error("bad_captcha_response");
+      capToken = r.token;
+      setCapImage(r.svg);
+      return;
+    } catch (e) { if (attempt === 0) await new Promise(res => setTimeout(res, 600)); } // one silent retry for flaky mobile networks
+  }
+  toast(T("capLoadErr"), "err");
+}
+$("capImg").onerror = () => {
+  const img = $("capImg");
+  if (!img.dataset.retry) { img.dataset.retry = "1"; newCaptcha(); } // browser refused that image: fetch a fresh code once
+  else toast(T("capLoadErr"), "err");
+};
+$("capNew").onclick = () => newCaptcha(true);
 function calcAge(s) { if (!s) return null; const b = new Date(s), tt = new Date(); if (isNaN(b) || b > tt) return null; let a = tt.getFullYear() - b.getFullYear(); if (tt < new Date(tt.getFullYear(), b.getMonth(), b.getDate())) a--; return a; }
 bindSecQToggle("rSecQSel", "rSecQ");
 $("rDob").onchange = () => { const a = calcAge($("rDob").value); $("rAge").value = a === null ? "" : a + (lang === "en" ? " years" : " বছর"); };
@@ -278,7 +310,7 @@ $("regForm").onsubmit = async e => {
   if (secQ.length < 5 || secA.length < 2) return err(T("secQNeeded"));
   m.className = "msg"; m.textContent = T("wait");
   try { const r = await api("/register", { method: "POST", body: { ...d, email: $("rEmail").value.trim(), password: pass, captchaToken: capToken, captcha: $("rCap").value.trim(), secQuestion: secQ, secAnswer: secA } }); setMe(r.me); hide("authModal"); m.textContent = ""; toast(T("regDone")); }
-  catch (e) { newCaptcha(); err(msgOf(e.code)); }
+  catch (e) { newCaptcha(true); err(msgOf(e.code)); }
 };
 /* --- forgot password: email -> security answer -> new password --- */
 function forgotStep(n) {
