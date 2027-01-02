@@ -23,6 +23,33 @@ async function newUniqueId(db) {
   throw new Error("unique_id_generation_failed");
 }
 
+// CREATE TABLE IF NOT EXISTS does not add columns to an existing table. Inspect
+// the actual legacy schema before adding only the columns the APIs require.
+async function ensureColumns(db, table, columns) {
+  const info = await db.prepare(`PRAGMA table_info(${table})`).all();
+  const existing = new Set(info.results.map(c => c.name));
+  for (const [name, definition] of Object.entries(columns)) {
+    if (!existing.has(name)) await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`).run();
+  }
+}
+const columnMigrations = {
+  users: {
+    unique_id: "TEXT", name: "TEXT DEFAULT ''", mobile: "TEXT DEFAULT ''", gender: "TEXT DEFAULT ''",
+    birthday: "TEXT DEFAULT ''", age: "INTEGER", bkash: "TEXT DEFAULT ''", balance: "INTEGER DEFAULT 0",
+    total_earned: "INTEGER DEFAULT 0", total_views: "INTEGER DEFAULT 0", unclaimed_views: "INTEGER DEFAULT 0",
+    banned: "INTEGER DEFAULT 0", avatar: "TEXT DEFAULT ''", sec_question: "TEXT DEFAULT ''",
+    sec_answer: "TEXT DEFAULT ''", plan: "TEXT DEFAULT 'free'", premium_expires: "INTEGER", created_at: "TEXT"
+  },
+  hero_banners: {
+    title: "TEXT DEFAULT ''", subtitle: "TEXT DEFAULT ''", image: "TEXT DEFAULT ''", mobile_image: "TEXT DEFAULT ''",
+    cta_label: "TEXT DEFAULT ''", cta_target: "TEXT DEFAULT ''", active: "INTEGER DEFAULT 1", ord: "INTEGER DEFAULT 0", created_at: "TEXT"
+  },
+  posts: {
+    title: "TEXT DEFAULT ''", category: "TEXT DEFAULT ''", image: "TEXT DEFAULT ''", content: "TEXT DEFAULT ''", created_at: "TEXT"
+  },
+  uploads: { created_at: "TEXT" }
+};
+
 // Idempotent schema bootstrap: guarantees every D1 instance (fresh, restored or local)
 // has the tables the app needs, so visitor stats (views/cash/reward) are always stored
 // and never silently reset because of missing tables. Runs at most once per cold start.
@@ -54,6 +81,16 @@ async function ensureSchema(db) {
       `CREATE INDEX IF NOT EXISTS idx_premium_views_uid_day ON premium_views(uid, day)`
     ];
     for (const s of stmts) await db.prepare(s).run();
+    // Add every column used by the current APIs before running queries that
+    // depend on it. This covers old users/banner/post tables as well as newly
+    // created ones, without changing existing values.
+    for (const [table, columns] of Object.entries(columnMigrations)) await ensureColumns(db, table, columns);
+    for (const table of ["users", "hero_banners", "posts", "uploads"]) {
+      await db.prepare(`UPDATE ${table} SET created_at=datetime('now') WHERE created_at IS NULL OR created_at=''`).run();
+    }
+    // Legacy banner rows predate the active/ord columns; their natural default
+    // is visible at the first position.
+    await db.prepare("UPDATE hero_banners SET active=1 WHERE active IS NULL").run();
     // Older databases used a global unique index on mobile. Rebuild it as a
     // partial index without changing any user data. Some imported/legacy rows
     // already contain duplicate numbers; in that case leave the index absent
@@ -72,16 +109,6 @@ async function ensureSchema(db) {
       // uploaded images when an old database cannot satisfy it.
       console.warn("mobile index migration skipped:", e.message);
     }
-    // columns that may be absent on schemas created before they were added
-    try { await db.prepare(`ALTER TABLE users ADD COLUMN avatar TEXT DEFAULT ''`).run(); } catch (_) { }
-    try { await db.prepare(`ALTER TABLE hero_banners ADD COLUMN mobile_image TEXT DEFAULT ''`).run(); } catch (_) { }
-    // password recovery: a unique question + a hashed answer per account
-    try { await db.prepare(`ALTER TABLE users ADD COLUMN sec_question TEXT DEFAULT ''`).run(); } catch (_) { }
-    try { await db.prepare(`ALTER TABLE users ADD COLUMN sec_answer TEXT DEFAULT ''`).run(); } catch (_) { }
-    // Premium plan and automatic, human-friendly unique profile IDs.
-    try { await db.prepare(`ALTER TABLE users ADD COLUMN unique_id TEXT`).run(); } catch (_) { }
-    try { await db.prepare(`ALTER TABLE users ADD COLUMN plan TEXT DEFAULT 'free'`).run(); } catch (_) { }
-    try { await db.prepare(`ALTER TABLE users ADD COLUMN premium_expires INTEGER`).run(); } catch (_) { }
     const profiles = await db.prepare("SELECT id,unique_id FROM users ORDER BY rowid").all();
     const seenIds = new Set();
     for (const row of profiles.results) {
