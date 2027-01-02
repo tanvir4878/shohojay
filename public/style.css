@@ -183,27 +183,66 @@ footer .soc{display:flex;gap:12px;margin-top:10px}footer .soc a{display:inline-b
 .pg.on{background:var(--p);color:#fff;border-color:var(--p)}.pg:disabled{opacity:.4;cursor:default}
 /* profile (ecommerce style) */
 .avatar{width:110px;height:110px;border-radius:50%;object-fit:cover;border:3px solid var(--p);background:#ede9fe;display:block}.avatar.letter{display:grid;place-items:center;font-size:2.6rem;font-weight:700;font-family:'Hind Siliguri',Inter,sans-serif;color:#fff;background:var(--p)}
-.prof-hero{border-radius:var(--r);overflow:hidden;background:var(--card);border:1px solid var(--bd);box-shadow:0 1px 3px rgba(15,23,42,.06);margin-bottom:14px}
-/* banner only — the name/email/meta sit on the white card below it, so the text is
-   always high-contrast (before, they overlapped the dark cover and looked muddy) */
-.ph-cover{height:96px;position:relative;background:linear-gradient(120deg,#4c1d95,#360dd6 45%,#2a0a9e 75%,#1e0875)}
-.ph-cover::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,rgba(255,255,255,.06) 0 2px,transparent 2px 16px)}
-.ph-main{display:flex;align-items:flex-end;gap:16px;padding:0 22px 18px;margin-top:-40px;flex-wrap:wrap;position:relative}
-.ph-av{width:92px;height:92px;flex:0 0 auto;border:4px solid var(--card);box-shadow:0 6px 18px rgba(0,0,0,.22);background:var(--card)}
-.ph-info{flex:1;min-width:220px;padding-top:10px}
-.ph-namerow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.ph-info h1{font-size:1.5rem;line-height:1.2;color:var(--tx);font-weight:700}
+/* ---------- profile hero: centred avatar over an illustrated Bangladeshi riverside ---------- */
+.prof-hero{border-radius:calc(var(--r) + 4px);overflow:hidden;background:var(--card);border:1px solid var(--bd);box-shadow:0 22px 48px -28px rgba(54,13,214,.55),0 1px 2px rgba(15,23,42,.06);margin-bottom:14px}
+[data-theme="dark"] .prof-hero{box-shadow:0 22px 48px -26px rgba(0,0,0,.9),0 1px 2px rgba(0,0,0,.45)}
+/* the cover holds the illustration only — name/email/meta stay on the card below it,
+   so the text always keeps full contrast */
+.ph-cover{position:relative;height:200px;overflow:hidden;background:#2b0d78;isolation:isolate}
+.ph-scene{position:absolute;inset:0;display:block;width:100%;height:100%;filter:saturate(.94)}
+.ph-cover::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(115% 85% at 50% 104%,rgba(255,255,255,.22),rgba(255,255,255,0) 60%)}
+.ph-cover::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(19,5,50,.34),rgba(19,5,50,0) 45%,rgba(19,5,50,.3))}
+.ph-main{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 22px 24px;margin-top:-64px}
+.ph-avwrap{position:relative;width:128px;height:128px;display:grid;place-items:center;animation:ph-av-in .9s cubic-bezier(.16,1,.3,1) both}
+.ph-avwrap::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,var(--p),#a855f7,#fbbf24,#38bdf8,var(--p));animation:ph-ring-spin 9s linear infinite;box-shadow:0 12px 28px rgba(23,8,64,.35)}
+.ph-avwrap::after{content:"";position:absolute;inset:0;border-radius:50%;animation:ph-av-pulse 4s ease-out infinite}
+.ph-av{position:relative;z-index:1;width:116px;height:116px;border:5px solid var(--card);box-shadow:0 10px 22px rgba(23,8,64,.3);background:var(--card)}
+.ph-info{display:flex;flex-direction:column;align-items:center;width:100%;max-width:660px;margin-top:14px}
+.ph-namerow{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.ph-name{display:inline-flex;flex-wrap:wrap;justify-content:center;gap:0 .3em;font-size:clamp(1.45rem,3.4vw,2rem);line-height:1.32;font-weight:700;letter-spacing:.2px}
+.ph-wd{display:inline-block;background:linear-gradient(100deg,var(--p),#8b5cf6 32%,#c026d3 50%,#8b5cf6 68%,var(--p));background-size:220% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;animation:ph-name-in .85s cubic-bezier(.16,1,.3,1) both,ph-sheen 7s ease-in-out infinite;animation-delay:calc(.2s + var(--i,0) * .11s),calc(1.3s + var(--i,0) * .11s)}
+[data-theme="dark"] .ph-wd{background-image:linear-gradient(100deg,#c4b5fd,#a855f7 32%,#e879f9 50%,#a855f7 68%,#c4b5fd)}
+.ph-namerow .plan-badge,.ph-namerow .ph-ban{animation:ph-chip-in .65s .7s cubic-bezier(.16,1,.3,1) both}
 .ph-ban{background:#fee2e2;color:#b91c1c;font-weight:700;font-size:.75rem;border-radius:99px;padding:3px 11px;white-space:nowrap}
-.ph-email{display:flex;align-items:center;gap:6px;color:var(--mu);font-size:.92rem;margin-top:3px;min-width:0}
+.ph-email{display:inline-flex;align-items:center;gap:7px;max-width:100%;margin-top:12px;padding:6px 14px;border:1px solid var(--bd);border-radius:999px;background:var(--bg);color:var(--mu);font-size:.9rem;animation:ph-fade-up .7s .45s cubic-bezier(.16,1,.3,1) both}
 .ph-email svg{flex:0 0 auto}
 .ph-email span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* one line of details: country (flag) · mobile · gender · age · member since */
-.ph-meta{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:.85rem;color:var(--mu)}
-.ph-mi{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+/* personal details as staggered chips: country (flag) · mobile · gender · age · member since */
+.ph-meta{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:12px}
+.ph-mi{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--bd);border-radius:999px;background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(245,243,255,.8));color:var(--mu);font-size:.84rem;font-weight:500;white-space:nowrap;box-shadow:0 1px 2px rgba(15,23,42,.05);animation:ph-chip-in .65s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(.55s + var(--i,0) * .07s)}
+[data-theme="dark"] .ph-mi{background:linear-gradient(180deg,rgba(76,29,149,.5),rgba(30,27,75,.65))}
 .ph-mi svg{flex:0 0 auto}
 .ph-mi .flag{font-size:1rem;line-height:1}
 .mini-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
-.mst{padding:12px 14px}.mst small{color:var(--mu);display:block}.mst b{font-size:1.15rem}
+.mst{padding:12px 14px;animation:ph-fade-up .6s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(.5s + var(--i,0) * .08s)}.mst small{color:var(--mu);display:block}.mst b{font-size:1.15rem}
+/* ---- scene life: sun, clouds, birds, palms, boat, ripples, drifting light ---- */
+.ph-scene .ph-rays{transform-box:view-box;transform-origin:622px 84px;animation:ph-ray-spin 46s linear infinite}
+.ph-scene .ph-sun{transform-box:fill-box;transform-origin:center;animation:ph-sun-glow 6.5s ease-in-out infinite}
+.ph-scene .ph-cloud{animation:ph-cloud-drift 26s ease-in-out infinite;animation-delay:var(--d,0s)}
+.ph-scene .ph-bird{animation:ph-bird-drift 16s ease-in-out infinite;animation-delay:var(--d,0s)}
+.ph-scene .ph-bird path{transform-box:fill-box;transform-origin:center;animation:ph-wing 1.9s ease-in-out infinite;animation-delay:var(--d,0s)}
+.ph-scene .ph-sway{transform-box:fill-box;transform-origin:50% 100%;animation:ph-palm-sway 7.5s ease-in-out infinite;animation-delay:var(--d,0s)}
+.ph-scene .ph-boat{transform-box:fill-box;transform-origin:50% 100%;animation:ph-boat-bob 5.5s ease-in-out infinite;animation-delay:var(--d,0s)}
+.ph-scene .ph-wave{animation:ph-ripple 9s linear infinite}
+.ph-scene .ph-glint{animation:ph-glint 4.5s ease-in-out infinite;animation-delay:var(--d,0s)}
+.ph-scene .ph-mote{fill:#fffbeb;animation:ph-mote-rise 9s linear infinite;animation-delay:var(--d,0s)}
+@keyframes ph-av-in{from{opacity:0;transform:translateY(18px) scale(.84)}to{opacity:1;transform:none}}
+@keyframes ph-ring-spin{to{transform:rotate(360deg)}}
+@keyframes ph-av-pulse{0%{box-shadow:0 0 0 0 rgba(168,85,247,.5)}70%{box-shadow:0 0 0 20px rgba(168,85,247,0)}100%{box-shadow:0 0 0 0 rgba(168,85,247,0)}}
+@keyframes ph-name-in{from{opacity:0;transform:translateY(16px);filter:blur(7px)}to{opacity:1;transform:none;filter:blur(0)}}
+@keyframes ph-sheen{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+@keyframes ph-fade-up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes ph-chip-in{from{opacity:0;transform:translateY(10px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes ph-ray-spin{to{transform:rotate(360deg)}}
+@keyframes ph-sun-glow{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.06);opacity:.9}}
+@keyframes ph-cloud-drift{0%{transform:translateX(-18px)}50%{transform:translateX(22px)}100%{transform:translateX(-18px)}}
+@keyframes ph-bird-drift{0%{transform:translateX(-22px)}50%{transform:translateX(26px)}100%{transform:translateX(-22px)}}
+@keyframes ph-wing{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.4)}}
+@keyframes ph-palm-sway{0%,100%{transform:rotate(-1.5deg)}50%{transform:rotate(1.7deg)}}
+@keyframes ph-boat-bob{0%,100%{transform:translateY(0) rotate(-1.4deg)}50%{transform:translateY(-3px) rotate(1.4deg)}}
+@keyframes ph-ripple{to{stroke-dashoffset:-104}}
+@keyframes ph-glint{0%,100%{opacity:.2}50%{opacity:.95}}
+@keyframes ph-mote-rise{0%{transform:translateY(8px);opacity:0}20%{opacity:.85}100%{transform:translateY(-38px);opacity:0}}
 .kv2{display:flex;justify-content:space-between;gap:14px;padding:10px 2px;border-bottom:1px dashed var(--bd);font-size:.95rem}
 .kv2:last-of-type{border-bottom:0}.kv2 .k{color:var(--mu)}.kv2 .v{font-weight:600;text-align:right;word-break:break-all}
 .avrow{display:flex;align-items:center;gap:14px;margin:10px 0 4px}
@@ -321,9 +360,11 @@ footer .soc{display:flex;gap:12px;margin-top:10px}footer .soc a{display:inline-b
  .qgrid{grid-template-columns:repeat(4,1fr);gap:8px}
  .qt{font-size:.72rem;padding:11px 4px}.qi{width:34px;height:34px}
  .mini-stats{gap:8px}
- .ph-cover{height:80px}.ph-main{padding:0 16px 16px;margin-top:-34px;gap:12px}
- .ph-av{width:80px;height:80px}.ph-info{min-width:0}.ph-info h1{font-size:1.3rem}
- .ph-meta{gap:5px 12px;font-size:.82rem}
+ .ph-cover{height:150px}.ph-main{padding:0 16px 18px;margin-top:-52px}
+ .ph-avwrap{width:108px;height:108px}.ph-av{width:96px;height:96px;border-width:4px}
+ .ph-info{margin-top:12px}.ph-name{font-size:1.35rem}
+ .ph-meta{gap:6px}.ph-mi{font-size:.78rem;padding:5px 10px}
+ .ph-email{font-size:.82rem;padding:5px 11px}
  .sub-row{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px}.sub-row>.st{grid-column:1/-1;justify-self:start}
  .tools select{max-width:100%}
  /* bottom navigation bar */
