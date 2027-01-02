@@ -32,8 +32,6 @@ async function ensureSchema(db) {
   schemaReady = (async () => {
     const stmts = [
       `CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, unique_id TEXT, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT, mobile TEXT, gender TEXT, birthday TEXT, age INTEGER, bkash TEXT DEFAULT '', balance INTEGER DEFAULT 0, total_earned INTEGER DEFAULT 0, total_views INTEGER DEFAULT 0, unclaimed_views INTEGER DEFAULT 0, banned INTEGER DEFAULT 0, avatar TEXT DEFAULT '', sec_question TEXT DEFAULT '', sec_answer TEXT DEFAULT '', plan TEXT DEFAULT 'free', premium_expires INTEGER, created_at TEXT DEFAULT (datetime('now')))`,
-      // Legacy rows may have blank mobile values; only real numbers need to be unique.
-      `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_mobile ON users(mobile) WHERE mobile IS NOT NULL AND mobile <> ''`,
       `CREATE TABLE IF NOT EXISTS posts (id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, image TEXT DEFAULT '', content TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))`,
       `CREATE TABLE IF NOT EXISTS post_views (post_id TEXT PRIMARY KEY, views INTEGER DEFAULT 0)`,
       `CREATE TABLE IF NOT EXISTS page_views (post_id TEXT PRIMARY KEY, views INTEGER DEFAULT 0)`,
@@ -56,6 +54,24 @@ async function ensureSchema(db) {
       `CREATE INDEX IF NOT EXISTS idx_premium_views_uid_day ON premium_views(uid, day)`
     ];
     for (const s of stmts) await db.prepare(s).run();
+    // Older databases used a global unique index on mobile. Rebuild it as a
+    // partial index without changing any user data. Some imported/legacy rows
+    // already contain duplicate numbers; in that case leave the index absent
+    // rather than making every API fail during bootstrap. Registration below
+    // still rejects a duplicate number explicitly.
+    try {
+      const index = await db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_users_mobile'").first();
+      const isPartial = index && /\bWHERE\b/i.test(index.sql || "");
+      if (!isPartial) {
+        const duplicate = await db.prepare("SELECT mobile FROM users WHERE mobile IS NOT NULL AND mobile <> '' GROUP BY mobile HAVING COUNT(*) > 1 LIMIT 1").first();
+        await db.prepare("DROP INDEX IF EXISTS idx_users_mobile").run();
+        if (!duplicate) await db.prepare("CREATE UNIQUE INDEX idx_users_mobile ON users(mobile) WHERE mobile IS NOT NULL AND mobile <> ''").run();
+      }
+    } catch (e) {
+      // An optional uniqueness constraint must not take down login, banners, or
+      // uploaded images when an old database cannot satisfy it.
+      console.warn("mobile index migration skipped:", e.message);
+    }
     // columns that may be absent on schemas created before they were added
     try { await db.prepare(`ALTER TABLE users ADD COLUMN avatar TEXT DEFAULT ''`).run(); } catch (_) { }
     try { await db.prepare(`ALTER TABLE hero_banners ADD COLUMN mobile_image TEXT DEFAULT ''`).run(); } catch (_) { }
@@ -165,8 +181,17 @@ async function authApi(req, env, path, m, body) {
     if (!pwOk(pw)) fail(400, "weak_password");
     const p = checkProfile(body), id = crypto.randomUUID(), hash = await hashPw(pw), uniqueId = await newUniqueId(db);
     const sec = secOk(body.secQuestion, body.secAnswer);   // required: needed for password recovery
-    try { await db.prepare("INSERT INTO users(id,unique_id,email,password_hash,name,mobile,gender,birthday,age,sec_question,sec_answer) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(id, uniqueId, email, hash, p.name, p.mobile, p.gender, p.bd, p.age, sec.Q, await hashPw(sec.A)).run(); }
-    catch (e) { fail(409, (await db.prepare("SELECT 1 FROM users WHERE email=?").bind(email).first()) ? "email_used" : "mobile_used"); }
+    let inserted;
+    try {
+      // The conditional insert keeps mobile unique even when a legacy database
+      // has duplicates and therefore cannot have a unique mobile index.
+      inserted = await db.prepare(`INSERT INTO users(id,unique_id,email,password_hash,name,mobile,gender,birthday,age,sec_question,sec_answer)
+        SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM users WHERE mobile=?)`)
+        .bind(id, uniqueId, email, hash, p.name, p.mobile, p.gender, p.bd, p.age, sec.Q, await hashPw(sec.A), p.mobile).run();
+    } catch (e) {
+      fail(409, (await db.prepare("SELECT 1 FROM users WHERE email=?").bind(email).first()) ? "email_used" : "mobile_used");
+    }
+    if (!inserted.meta.changes) fail(409, "mobile_used");
     const u = await db.prepare("SELECT * FROM users WHERE id=?").bind(id).first();
     return json({ me: pub(u) }, 200, { "Set-Cookie": await startSession(env, u) });
   }
